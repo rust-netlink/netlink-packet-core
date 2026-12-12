@@ -460,7 +460,7 @@ mod tests {
             },
             NetlinkPayload::Error(ErrorMessage {
                 code: -22,
-                header: request,
+                original_request: request,
                 extended_ack: attributes.clone(),
             }),
         );
@@ -534,7 +534,7 @@ mod tests {
         match &got.payload {
             NetlinkPayload::Error(error) => {
                 assert_eq!(error.code, -22);
-                assert_eq!(error.header, expected_request);
+                assert_eq!(error.original_request, expected_request);
                 assert_eq!(error.extended_ack, expected_ack);
                 assert_eq!(
                     error.extended_ack_message(),
@@ -555,7 +555,7 @@ mod tests {
         let header = NetlinkHeader::default();
         let error_msg = ErrorMessage {
             code: error_code,
-            header: vec![],
+            original_request: vec![],
             extended_ack: vec![],
         };
         let mut want = NetlinkMessage::new(

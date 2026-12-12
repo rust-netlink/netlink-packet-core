@@ -637,7 +637,7 @@ pub struct ErrorMessage {
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) nor
     /// [`NLM_F_CAPPED`](crate::NLM_F_CAPPED) set, this contains all the bytes
     /// that follow the error code, as in previous versions.
-    pub header: Vec<u8>,
+    pub original_request: Vec<u8>,
     /// Extended ACK attributes, if the enclosing message has the
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) flag.
     pub extended_ack: Vec<ExtendedAckAttribute>,
@@ -646,21 +646,21 @@ pub struct ErrorMessage {
 impl Emitable for ErrorMessage {
     fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
         append_i32(out, self.code);
-        append_bytes(out, &self.header);
+        append_bytes(out, &self.original_request);
         self.extended_ack.emit(out)
     }
 }
 
 impl<T: AsRef<[u8]>> Parseable<ErrorBuffer<&T>> for ErrorMessage {
     fn parse(buf: &ErrorBuffer<&T>) -> Result<ErrorMessage, DecodeError> {
-        let (header, extended_ack) = buf.split()?;
+        let (original_request, extended_ack) = buf.split()?;
         let extended_ack = NlasIterator::new(extended_ack)?
             .map(|nla| ExtendedAckAttribute::parse(&nla))
             .collect::<Result<Vec<_>, _>>()
             .context("failed to parse extended ACK attributes")?;
         Ok(ErrorMessage {
             code: buf.code(),
-            header: header.to_vec(),
+            original_request: original_request.to_vec(),
             extended_ack,
         })
     }
@@ -744,7 +744,7 @@ mod tests {
         let io_err = io::Error::from_raw_os_error(95);
         let err_msg = ErrorMessage {
             code: -95,
-            header: vec![],
+            original_request: vec![],
             extended_ack: vec![],
         };
 
@@ -763,7 +763,7 @@ mod tests {
         assert_eq!(
             ErrorMessage {
                 code: 0,
-                header: Vec::new(),
+                original_request: Vec::new(),
                 extended_ack: Vec::new(),
             },
             msg
@@ -782,7 +782,7 @@ mod tests {
         assert_eq!(
             ErrorMessage {
                 code: error_code,
-                header: Vec::new(),
+                original_request: Vec::new(),
                 extended_ack: Vec::new(),
             },
             msg
@@ -858,7 +858,7 @@ mod extended_ack_tests {
 
         let msg = parse(&payload, NLM_F_CAPPED | NLM_F_ACK_TLVS).unwrap();
         assert_eq!(msg.code, -22);
-        assert_eq!(msg.header, request);
+        assert_eq!(msg.original_request, request);
         assert_eq!(msg.extended_ack, attributes);
         assert_eq!(msg.extended_ack_message(), Some("invalid argument"));
     }
@@ -874,7 +874,7 @@ mod extended_ack_tests {
         let payload = error_payload(-22, &request, &attributes);
 
         let msg = parse(&payload, NLM_F_ACK_TLVS).unwrap();
-        assert_eq!(msg.header, request);
+        assert_eq!(msg.original_request, request);
         assert_eq!(msg.extended_ack, attributes);
 
         // The original request is not mistaken for an extended ACK attribute.
@@ -895,7 +895,7 @@ mod extended_ack_tests {
         }
 
         let msg = parse(&payload, NLM_F_ACK_TLVS).unwrap();
-        assert_eq!(msg.header, payload[4..24]);
+        assert_eq!(msg.original_request, payload[4..24]);
         assert_eq!(msg.extended_ack, attributes);
     }
 
@@ -941,7 +941,7 @@ mod extended_ack_tests {
     }
 
     #[test]
-    fn without_flags_trailer_stays_in_header() {
+    fn without_flags_trailer_stays_in_original_request() {
         let request = embedded_request(&[]);
         let attributes =
             vec![ExtendedAckAttribute::Msg("invalid argument".into())];
@@ -950,7 +950,7 @@ mod extended_ack_tests {
         let msg = ErrorBuffer::new(&payload)
             .and_then(|buf| ErrorMessage::parse(&buf))
             .unwrap();
-        assert_eq!(msg.header, payload[4..]);
+        assert_eq!(msg.original_request, payload[4..]);
         assert!(msg.extended_ack.is_empty());
     }
 
