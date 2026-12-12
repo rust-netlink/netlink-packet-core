@@ -87,8 +87,8 @@ impl Emitable for NetlinkHeader {
     }
 }
 
-impl<T: AsRef<[u8]> + ?Sized> Parseable<NetlinkBuffer<&T>> for NetlinkHeader {
-    fn parse(buf: &NetlinkBuffer<&T>) -> Result<NetlinkHeader, DecodeError> {
+impl<T: AsRef<[u8]>> Parseable<NetlinkBuffer<T>> for NetlinkHeader {
+    fn parse(buf: &NetlinkBuffer<T>) -> Result<NetlinkHeader, DecodeError> {
         Ok(NetlinkHeader {
             length: buf.length(),
             message_type: buf.message_type(),
@@ -132,6 +132,16 @@ mod tests {
         assert_eq!(repr.sequence_number, 1_526_271_540);
         assert_eq!(repr.port_number, 0);
         assert_eq!(repr.flags, NLM_F_ROOT | NLM_F_REQUEST | NLM_F_MATCH);
+    }
+
+    #[test]
+    fn repr_parse_owned_buffer() {
+        let repr = NetlinkHeader::parse(
+            &NetlinkBuffer::new(IP_LINK_SHOW_PKT.to_vec()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(repr.length, 40);
+        assert_eq!(repr.message_type, RTM_GETLINK);
     }
 
     #[test]

@@ -168,6 +168,19 @@ impl<T: AsRef<[u8]>> NetlinkBuffer<T> {
         total_length - payload_offset
     }
 
+    /// Return a reference to the packet payload.
+    ///
+    /// # Panic
+    ///
+    /// This panic is the underlying storage is too small or if the `length`
+    /// field in the header is set to a value that exceeds the storage
+    /// length (see [`NetlinkBuffer::new`])
+    pub fn payload(&self) -> &[u8] {
+        let range = PAYLOAD.start..self.length() as usize;
+        let data = self.buffer.as_ref();
+        &data[range]
+    }
+
     /// Consume the packet, returning the underlying buffer.
     pub fn into_inner(self) -> T {
         self.buffer
@@ -273,25 +286,8 @@ impl<T: AsRef<[u8]> + AsMut<[u8]>> NetlinkBuffer<T> {
         let data = self.buffer.as_mut();
         data[PORT_NUMBER].copy_from_slice(&value.to_ne_bytes())
     }
-}
 
-impl<'a, T: AsRef<[u8]> + ?Sized> NetlinkBuffer<&'a T> {
-    /// Return a pointer to the packet payload.
-    ///
-    /// # Panic
-    ///
-    /// This panic is the underlying storage is too small or if the `length`
-    /// field in the header is set to a value that exceeds the storage
-    /// length (see [`NetlinkBuffer::new`])
-    pub fn payload(&self) -> &'a [u8] {
-        let range = PAYLOAD.start..self.length() as usize;
-        let data = self.buffer.as_ref();
-        &data[range]
-    }
-}
-
-impl<T: AsRef<[u8]> + AsMut<[u8]> + ?Sized> NetlinkBuffer<&mut T> {
-    /// Return a mutable pointer to the payload.
+    /// Return a mutable reference to the payload.
     ///
     /// # Panic
     ///
@@ -345,6 +341,16 @@ mod tests {
         assert_eq!(flags, NLM_F_ROOT | NLM_F_REQUEST | NLM_F_MATCH);
         assert_eq!(packet.payload_length(), 24);
         assert_eq!(packet.payload(), &IP_LINK_SHOW_PKT[16..]);
+    }
+
+    #[test]
+    fn owned_buffer_exposes_payload() {
+        let mut packet = NetlinkBuffer::new(IP_LINK_SHOW_PKT.to_vec()).unwrap();
+        assert_eq!(packet.payload(), &IP_LINK_SHOW_PKT[16..]);
+
+        packet.payload_mut()[0] = 0xff;
+        assert_eq!(packet.payload()[0], 0xff);
+        assert_eq!(packet.into_inner()[16], 0xff);
     }
 
     #[test]
