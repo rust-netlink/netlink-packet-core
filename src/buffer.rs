@@ -230,22 +230,6 @@ impl<T: AsRef<[u8]>> NetlinkBuffer<T> {
 }
 
 impl<T: AsRef<[u8]> + AsMut<[u8]>> NetlinkBuffer<T> {
-    /// Return a mutable reference to the underlying buffer
-    pub fn inner_mut(&mut self) -> &mut T {
-        &mut self.buffer
-    }
-
-    /// Set the packet header `length` field
-    ///
-    /// # Panic
-    ///
-    /// This panic is the underlying storage is too small (see
-    /// [`new()`](struct.NetlinkBuffer.html#method.new))
-    pub fn set_length(&mut self, value: u32) {
-        let data = self.buffer.as_mut();
-        data[LENGTH].copy_from_slice(&value.to_ne_bytes())
-    }
-
     /// Set the packet header `message_type` field
     ///
     /// # Panic
@@ -384,7 +368,6 @@ mod tests {
         let mut buf = IP_LINK_SHOW_PKT;
         {
             let mut packet = NetlinkBuffer::new(&mut buf[..]).unwrap();
-            packet.set_length(40);
             packet.set_message_type(RTM_GETLINK);
             packet.set_sequence_number(1);
             packet.set_port_number(2);
