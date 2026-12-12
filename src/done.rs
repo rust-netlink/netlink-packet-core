@@ -115,6 +115,23 @@ pub struct DoneMessage {
 }
 
 impl DoneMessage {
+    /// Create a done message with the given code and no extended ACK
+    /// attributes.
+    pub fn new(code: i32) -> Self {
+        Self {
+            code,
+            extended_ack: Vec::new(),
+        }
+    }
+
+    /// Create a done message with extended ACK attributes.
+    pub fn with_extended_ack(
+        code: i32,
+        extended_ack: Vec<ExtendedAckAttribute>,
+    ) -> Self {
+        Self { code, extended_ack }
+    }
+
     /// Return the human readable message from the extended ACK attributes, if
     /// the kernel provided one.
     pub fn extended_ack_message(&self) -> Option<&str> {
@@ -175,6 +192,17 @@ mod tests {
         let mut buf = DoneBuffer::new(&mut bytes[..]).unwrap();
         buf.set_code(-22).unwrap();
         assert_eq!(buf.code(), -22);
+    }
+
+    #[test]
+    fn done_message_constructors() {
+        assert_eq!(DoneMessage::new(0), DoneMessage::default());
+        let msg = DoneMessage::with_extended_ack(
+            -22,
+            vec![ExtendedAckAttribute::Msg("oops".into())],
+        );
+        assert_eq!(msg.code, -22);
+        assert_eq!(msg.extended_ack_message(), Some("oops"));
     }
 
     #[test]

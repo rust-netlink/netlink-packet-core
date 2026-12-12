@@ -701,6 +701,20 @@ impl<T: AsRef<[u8]>> Parseable<ErrorBuffer<&T>> for ErrorMessage {
 }
 
 impl ErrorMessage {
+    /// Create an error message from its code, echoed request, and extended
+    /// ACK attributes.
+    pub fn new(
+        code: i32,
+        original_request: Vec<u8>,
+        extended_ack: Vec<ExtendedAckAttribute>,
+    ) -> Self {
+        Self {
+            code,
+            original_request,
+            extended_ack,
+        }
+    }
+
     /// Return whether this message is a successful acknowledgement.
     pub fn is_ack(&self) -> bool {
         self.code == 0
@@ -772,6 +786,19 @@ mod tests {
             error.to_string(),
             "value too large: attribute is 70000 bytes"
         );
+    }
+
+    #[test]
+    fn error_message_constructor() {
+        let msg = ErrorMessage::new(
+            -22,
+            vec![1, 2, 3],
+            vec![ExtendedAckAttribute::Msg("invalid argument".into())],
+        );
+        assert_eq!(msg.code, -22);
+        assert_eq!(msg.original_request, vec![1, 2, 3]);
+        assert_eq!(msg.extended_ack_message(), Some("invalid argument"));
+        assert!(!msg.is_ack());
     }
 
     #[test]
