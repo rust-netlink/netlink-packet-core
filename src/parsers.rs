@@ -5,7 +5,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
 };
 
-use crate::DecodeError;
+use crate::{DecodeError, EmitSink};
 
 pub fn parse_mac(payload: &[u8]) -> Result<[u8; 6], DecodeError> {
     if payload.len() != 6 {
@@ -85,12 +85,12 @@ pub fn parse_i8(payload: &[u8]) -> Result<i8, DecodeError> {
     Ok(payload[0] as i8)
 }
 
-pub fn append_u8(out: &mut Vec<u8>, value: u8) {
-    out.push(value);
+pub fn append_u8<S: EmitSink + ?Sized>(out: &mut S, value: u8) {
+    out.append_u8(value);
 }
 
-pub fn append_bytes(out: &mut Vec<u8>, value: &[u8]) {
-    out.extend_from_slice(value);
+pub fn append_bytes<S: EmitSink + ?Sized>(out: &mut S, value: &[u8]) {
+    out.append_bytes(value);
 }
 
 macro_rules! gen_int_parser {
@@ -107,8 +107,8 @@ macro_rules! gen_int_parser {
             Ok(<$data_type>::from_ne_bytes(data))
         }
 
-        pub fn $append(out: &mut Vec<u8>, value: $data_type) {
-            out.extend_from_slice(&value.to_ne_bytes());
+        pub fn $append<S: EmitSink + ?Sized>(out: &mut S, value: $data_type) {
+            out.append_bytes(&value.to_ne_bytes());
         }
     };
 }
@@ -132,8 +132,11 @@ macro_rules! gen_int_parser_be {
             Ok(<$data_type>::from_be_bytes(data))
         }
 
-        pub fn $append_be(out: &mut Vec<u8>, value: $data_type) {
-            out.extend_from_slice(&value.to_be_bytes());
+        pub fn $append_be<S: EmitSink + ?Sized>(
+            out: &mut S,
+            value: $data_type,
+        ) {
+            out.append_bytes(&value.to_be_bytes());
         }
     };
 }

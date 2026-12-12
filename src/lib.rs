@@ -113,8 +113,9 @@
 //!
 //! ```rust
 //! use netlink_packet_core::{
-//!     DecodeError, DecodeErrorKind, Emitable, NetlinkDeserializable,
-//!     NetlinkHeader, NetlinkMessage, NetlinkMessagePayload,
+//!     DecodeError, DecodeErrorKind, Emitable, EmitWriter,
+//!     NetlinkDeserializable, NetlinkHeader, NetlinkMessage,
+//!     NetlinkMessagePayload,
 //! };
 //!
 //! // PingPongMessage represent the messages for the "ping-pong" netlink
@@ -153,11 +154,11 @@
 //! impl Emitable for PingPongMessage {
 //!     fn emit_value(
 //!         &self,
-//!         buffer: &mut Vec<u8>,
+//!         buffer: &mut EmitWriter<'_>,
 //!     ) -> Result<(), netlink_packet_core::EncodeError> {
 //!         match self {
 //!             PingPongMessage::Ping(vec) | PingPongMessage::Pong(vec) => {
-//!                 buffer.extend_from_slice(vec);
+//!                 buffer.append(vec);
 //!             }
 //!         }
 //!         Ok(())
@@ -209,6 +210,7 @@ mod buffer;
 mod constants;
 mod default;
 mod done;
+mod emit;
 mod error;
 mod header;
 mod ip;
@@ -228,6 +230,7 @@ pub use self::constants::{
 };
 pub use self::default::DefaultMessage;
 pub use self::done::{DoneBuffer, DoneMessage};
+pub use self::emit::{EmitSink, EmitWriter};
 pub use self::error::{
     DecodeError, DecodeErrorKind, EncodeError, EncodeErrorKind, ErrorBuffer,
     ErrorContext, ErrorMessage, ExtendedAckAttribute,

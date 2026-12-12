@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    append_u16, append_u32, DecodeError, Emitable, EncodeError, NetlinkBuffer,
-    Parseable,
+    append_u16, append_u32, DecodeError, EmitWriter, Emitable, EncodeError,
+    NetlinkBuffer, Parseable,
 };
 
 /// A Netlink header representation. A netlink header has the following
@@ -77,7 +77,7 @@ impl NetlinkHeader {
 }
 
 impl Emitable for NetlinkHeader {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         append_u32(out, self.length);
         append_u16(out, self.message_type);
         append_u16(out, self.flags);
