@@ -55,8 +55,6 @@ pub enum DecodeErrorKind {
     InvalidValue,
     /// The value is not valid UTF-8.
     InvalidUtf8,
-    /// Please report this bug to the rust-netlink team.
-    Bug,
 }
 
 impl fmt::Display for DecodeErrorKind {
@@ -66,7 +64,6 @@ impl fmt::Display for DecodeErrorKind {
             Self::InvalidLength => f.write_str("invalid length"),
             Self::InvalidValue => f.write_str("invalid value"),
             Self::InvalidUtf8 => f.write_str("invalid utf-8"),
-            Self::Bug => f.write_str("bug"),
         }
     }
 }
@@ -79,8 +76,10 @@ impl fmt::Display for DecodeErrorKind {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct DecodeError {
-    kind: DecodeErrorKind,
-    msg: String,
+    /// The category of the error.
+    pub kind: DecodeErrorKind,
+    /// The error message.
+    pub msg: String,
 }
 
 impl DecodeError {
@@ -175,8 +174,6 @@ pub enum EncodeErrorKind {
     TooLarge,
     /// The value is invalid for its protocol or attribute type.
     InvalidValue,
-    /// The destination buffer is smaller than the encoded value.
-    BufferTooSmall,
     /// Please report this bug to rust-netlink team or request new enum
     /// variant.
     Bug,
@@ -187,7 +184,6 @@ impl fmt::Display for EncodeErrorKind {
         match self {
             Self::TooLarge => f.write_str("value too large"),
             Self::InvalidValue => f.write_str("invalid value"),
-            Self::BufferTooSmall => f.write_str("buffer too small"),
             Self::Bug => f.write_str("bug"),
         }
     }
@@ -201,7 +197,9 @@ impl fmt::Display for EncodeErrorKind {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct EncodeError {
+    /// The category of the error.
     pub kind: EncodeErrorKind,
+    /// The error message.
     pub msg: String,
 }
 
@@ -229,16 +227,6 @@ impl EncodeError {
             "netlink attribute type {kind} value is too long: {len} > \
              {maximum_length} bytes"
         ))
-    }
-
-    pub fn buffer_too_small(buffer_len: usize, minimum_length: usize) -> Self {
-        Self {
-            kind: EncodeErrorKind::BufferTooSmall,
-            msg: format!(
-                "buffer has length {buffer_len}, but at least \
-                 {minimum_length} bytes are required"
-            ),
-        }
     }
 
     pub fn length_overflow(what: &str) -> Self {
@@ -692,9 +680,9 @@ impl<T: AsRef<[u8]>> Parseable<ErrorBuffer<&T>> for ErrorMessage {
 }
 
 impl ErrorMessage {
-    /// Returns the raw error code.
-    pub fn raw_code(&self) -> i32 {
-        self.code
+    /// Return whether this message is a successful acknowledgement.
+    pub fn is_ack(&self) -> bool {
+        self.code == 0
     }
 
     /// According to [`netlink(7)`](https://linux.die.net/man/7/netlink)
@@ -706,7 +694,7 @@ impl ErrorMessage {
         // Use `saturating_abs()` as `i32::MIN` has no positive `i32`
         // representation and `abs()` would panic on such malformed
         // netlink error code.
-        io::Error::from_raw_os_error(self.raw_code().saturating_abs())
+        io::Error::from_raw_os_error(self.code.saturating_abs())
     }
 
     /// Return the human readable message from the extended ACK attributes, if
@@ -731,6 +719,8 @@ impl fmt::Display for ErrorMessage {
     }
 }
 
+impl std::error::Error for ErrorMessage {}
+
 impl From<ErrorMessage> for io::Error {
     fn from(e: ErrorMessage) -> io::Error {
         e.to_io()
@@ -753,10 +743,6 @@ mod tests {
     fn encode_error_display_includes_kind() {
         assert_eq!(EncodeErrorKind::TooLarge.to_string(), "value too large");
         assert_eq!(EncodeErrorKind::InvalidValue.to_string(), "invalid value");
-        assert_eq!(
-            EncodeErrorKind::BufferTooSmall.to_string(),
-            "buffer too small"
-        );
         assert_eq!(EncodeErrorKind::Bug.to_string(), "bug");
 
         let error = EncodeError::too_large("attribute is 70000 bytes");
@@ -795,7 +781,7 @@ mod tests {
             },
             msg
         );
-        assert_eq!(msg.raw_code(), 0);
+        assert!(msg.is_ack());
     }
 
     #[test]
@@ -814,7 +800,7 @@ mod tests {
             },
             msg
         );
-        assert_eq!(msg.raw_code(), error_code);
+        assert!(!msg.is_ack());
     }
 
     #[test]
@@ -825,12 +811,18 @@ mod tests {
             .and_then(|buf| ErrorMessage::parse(&buf))
             .expect("failed to parse NLMSG_ERROR");
         assert_eq!(msg.code, i32::MIN);
-        assert_eq!(msg.raw_code(), i32::MIN);
+        assert!(!msg.is_ack());
 
         let io_err = msg.to_io();
         assert_eq!(io_err.raw_os_error(), Some(i32::MAX));
         // `Display` goes through `to_io()`, must not panic either.
         assert_eq!(msg.to_string(), io_err.to_string());
+    }
+
+    #[test]
+    fn error_message_implements_error() {
+        fn assert_error<T: std::error::Error>() {}
+        assert_error::<ErrorMessage>();
     }
 }
 
