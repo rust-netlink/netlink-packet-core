@@ -1,4 +1,43 @@
 # Changelog
+## [1.0.0-rc3] - 2026-12-13
+### Breaking changes
+ - API break: Replace emission scratch copies with `EmitWriter`. (809a560)
+ - Return raw NLA type words from `Nla::kind` and `NlaBuffer::kind`, and add
+   `kind_bare()`. (2234471, 8516837)
+ - Rename `NlaBuffer` flag accessors to `is_nested()` and
+   `is_network_byteorder()`. (1638e1e)
+ - Use typed `ExtendedAckAttribute` values for `DoneMessage::extended_ack`.
+   (bff9ee4)
+ - Change `ErrorMessage::code` back to `i32`. (f967921)
+ - Rename the `ErrorMessage` header field to `original_request`. (e502dbb)
+ - Expose error fields and simplify the `ErrorMessage` API. (1f55486)
+ - Require the enclosing netlink header flags for `ErrorBuffer::new()`.
+   (0a3fbbd)
+ - Remove `NetlinkBuffer::inner_mut()` and `set_length()`. (febe17e)
+ - Remove the duplicate `DecodeError` buffer constructor. (1d675b8)
+ - Add a blanket `NetlinkPayload<I>` conversion from `I`, replacing
+   protocol-specific conversions. (9d51bda)
+ - Remove `Default` from `IpProtocol` to require an explicit protocol.
+   (e3d84a0)
+
+### New features
+ - Add `DefaultMessage` for unknown message types. (bb2a72c)
+ - Support extended ACK messages in `NLMSG_DONE`. (c4b4010)
+ - Add `IpProtocol` and a checked `u8` conversion. (8e1d4f2, bd9dc08)
+ - Accept zero-sized `NLMSG_DONE` messages. (e3a28de)
+ - Add constructors for non-exhaustive message types. (35469be)
+ - Separate outbound and wire `NetlinkHeader` constructors. (ab015c7)
+ - Accept owned buffers in `NetlinkMessage` parsing. (ffdde42)
+ - Add a raw NLA-list parsing helper. (10313e4)
+
+### Bug fixes
+ - Isolate emission from existing output. (4d5bd07)
+ - Set `NLM_F_ACK_TLVS` when emitting extended ACK attributes. (8f7406a)
+ - Align extended ACK attributes after echoed requests. (94360c8)
+ - Preserve extended ACK attribute flags. (3e1d1e2)
+ - Validate extended ACK requests during emission. (9d51bda)
+ - Document padded `original_request`. (c6f9a79)
+
 ## [1.0.0-rc2] - 2026-11-15
 ### Breaking changes
  - N/A
