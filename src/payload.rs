@@ -24,6 +24,15 @@ pub enum NetlinkPayload<I> {
     InnerMessage(I),
 }
 
+impl<I> From<I> for NetlinkPayload<I>
+where
+    I: NetlinkMessagePayload,
+{
+    fn from(inner_message: I) -> Self {
+        Self::InnerMessage(inner_message)
+    }
+}
+
 impl<I> NetlinkPayload<I>
 where
     I: NetlinkMessagePayload,

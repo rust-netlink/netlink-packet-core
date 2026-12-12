@@ -2,7 +2,7 @@
 
 use netlink_packet_core::{
     DecodeError, DecodeErrorKind, Emitable, EncodeError, NetlinkDeserializable,
-    NetlinkHeader, NetlinkMessage, NetlinkMessagePayload, NetlinkPayload,
+    NetlinkHeader, NetlinkMessage, NetlinkMessagePayload,
 };
 
 // PingPongMessage represent the messages for the "ping-pong" netlink
@@ -58,16 +58,8 @@ impl NetlinkMessagePayload for PingPongMessage {
     }
 }
 
-// It can be convenient to be able to create a NetlinkMessage directly
-// from a PingPongMessage. Since NetlinkMessage<T> already implements
-// From<NetlinkPayload<T>>, we just need to implement
-// From<NetlinkPayload<PingPongMessage>> for this to work.
-impl From<PingPongMessage> for NetlinkPayload<PingPongMessage> {
-    fn from(message: PingPongMessage) -> Self {
-        NetlinkPayload::InnerMessage(message)
-    }
-}
-
+// NetlinkMessage<T> can be created from any `T: NetlinkMessagePayload`
+// because `NetlinkPayload<T>` implements `From<T>`.
 fn main() {
     let ping_pong_message = PingPongMessage::Ping(vec![0, 1, 2, 3]);
     let packet = NetlinkMessage::from(ping_pong_message);

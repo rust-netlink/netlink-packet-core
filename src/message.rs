@@ -9,7 +9,7 @@ use crate::{
     DecodeError, DoneBuffer, DoneMessage, Emitable, EncodeError,
     EncodeErrorKind, ErrorBuffer, ErrorContext, ErrorMessage, NetlinkBuffer,
     NetlinkDeserializable, NetlinkHeader, NetlinkMessagePayload,
-    NetlinkPayload, Parseable, NLM_F_ACK_TLVS,
+    NetlinkPayload, Parseable, NLM_F_ACK_TLVS, NLM_F_CAPPED,
 };
 
 /// Represent a netlink message.
@@ -139,7 +139,14 @@ where
             Noop => {}
             Done(msg) => msg.emit(out)?,
             Overrun(bytes) => append_bytes(out, bytes),
-            Error(msg) => msg.emit(out)?,
+            Error(msg) => {
+                if flags & NLM_F_ACK_TLVS != 0 {
+                    msg.validate_original_request_for_extended_ack(
+                        self.header.flags & NLM_F_CAPPED != 0,
+                    )?;
+                }
+                msg.emit(out)?
+            }
             InnerMessage(msg) => msg.emit(out)?,
         }
 
@@ -547,6 +554,46 @@ mod tests {
             }
             payload => panic!("unexpected payload: {payload:?}"),
         }
+    }
+
+    #[test]
+    fn error_with_extended_ack_requires_original_request() {
+        use crate::ExtendedAckAttribute;
+
+        let msg = NetlinkMessage::<FakeNetlinkInnerMessage>::new(
+            NetlinkHeader::default(),
+            NetlinkPayload::Error(ErrorMessage::new(
+                -22,
+                Vec::new(),
+                vec![ExtendedAckAttribute::Msg("oops".into())],
+            )),
+        );
+
+        let mut out = vec![0xaa];
+        let error = msg.emit(&mut out).unwrap_err();
+        assert_eq!(error.kind(), EncodeErrorKind::InvalidValue);
+        assert_eq!(out, vec![0xaa]);
+    }
+
+    #[test]
+    fn non_capped_error_rejects_header_only_original_request() {
+        use crate::ExtendedAckAttribute;
+
+        let mut original_request = embedded_request(&[]);
+        original_request[..4].copy_from_slice(&28u32.to_ne_bytes());
+        let msg = NetlinkMessage::<FakeNetlinkInnerMessage>::new(
+            NetlinkHeader::default(),
+            NetlinkPayload::Error(ErrorMessage::new(
+                -22,
+                original_request,
+                vec![ExtendedAckAttribute::Msg("oops".into())],
+            )),
+        );
+
+        let mut out = Vec::new();
+        let error = msg.emit(&mut out).unwrap_err();
+        assert_eq!(error.kind(), EncodeErrorKind::InvalidValue);
+        assert!(out.is_empty());
     }
 
     #[test]
