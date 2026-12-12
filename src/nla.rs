@@ -78,8 +78,8 @@ struct NlaHeader {
 /// `set_length()`, `set_nested_flag()`, `set_network_byte_order_flag()`) was
 /// removed. Build attributes with [`Nla::emit`] instead. `into_inner()` and
 /// `inner()` were also removed: use [`NlaBuffer::value`] for the payload and
-/// the header getters (`length()`, `kind()`, `nested_flag()`,
-/// `network_byte_order_flag()`) for the header. `check_buffer_length()` was
+/// the header getters (`length()`, `kind()`, `is_nested()`,
+/// `is_network_byteorder()`) for the header. `check_buffer_length()` was
 /// folded into [`NlaBuffer::new`], which is now the fallible constructor.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 #[non_exhaustive]
@@ -151,11 +151,11 @@ impl<'a> NlaBuffer<'a> {
         self.header.kind & NLA_TYPE_MASK
     }
 
-    pub fn nested_flag(&self) -> bool {
+    pub fn is_nested(&self) -> bool {
         (self.header.kind & NLA_F_NESTED) != 0
     }
 
-    pub fn network_byte_order_flag(&self) -> bool {
+    pub fn is_network_byteorder(&self) -> bool {
         (self.header.kind & NLA_F_NET_BYTEORDER) != 0
     }
 
@@ -181,7 +181,7 @@ impl<'a> NlaBuffer<'a> {
     ///
     /// This is intended for nested attributes. The [`NLA_F_NESTED`] flag is
     /// not required because some producers omit it; use
-    /// [`NlaBuffer::nested_flag`] when the caller needs to check it.
+    /// [`NlaBuffer::is_nested`] when the caller needs to check it.
     ///
     /// The attribute list is validated once up front, so the iterator yields
     /// `NlaBuffer` values directly.
@@ -247,11 +247,11 @@ impl<'a> Parseable<NlaBuffer<'a>> for DefaultNla {
     fn parse(buf: &NlaBuffer<'a>) -> Result<Self, DecodeError> {
         let mut kind = buf.kind();
 
-        if buf.network_byte_order_flag() {
+        if buf.is_network_byteorder() {
             kind |= NLA_F_NET_BYTEORDER;
         }
 
-        if buf.nested_flag() {
+        if buf.is_nested() {
             kind |= NLA_F_NESTED;
         }
 
@@ -447,8 +447,8 @@ mod tests {
         static TEST_ATTRIBUTE: &[u8] =
             &[0x08, 0x00, 0x06, 0x40, 0x00, 0x00, 0x0e, 0x10];
         let buffer = NlaBuffer::new(TEST_ATTRIBUTE).unwrap();
-        let buffer_is_net = buffer.network_byte_order_flag();
-        let buffer_is_nest = buffer.nested_flag();
+        let buffer_is_net = buffer.is_network_byteorder();
+        let buffer_is_nest = buffer.is_nested();
 
         let nla = DefaultNla::parse(&buffer).unwrap();
         let mut emitted_buffer = Vec::new();
@@ -458,8 +458,8 @@ mod tests {
         let attr_is_nest = Nla::is_nested(&nla);
 
         let emit = NlaBuffer::new(&emitted_buffer).unwrap();
-        let emit_is_net = emit.network_byte_order_flag();
-        let emit_is_nest = emit.nested_flag();
+        let emit_is_net = emit.is_network_byteorder();
+        let emit_is_nest = emit.is_nested();
 
         assert_eq!(
             [buffer_is_net, buffer_is_nest],
@@ -480,8 +480,8 @@ mod tests {
 
         let emit = NlaBuffer::new(&emitted_buffer).unwrap();
         assert_eq!(emit.kind(), 0x0005);
-        assert!(emit.nested_flag());
-        assert!(emit.network_byte_order_flag());
+        assert!(emit.is_nested());
+        assert!(emit.is_network_byteorder());
 
         // The parse -> emit round trip must preserve both flags.
         let reparsed = DefaultNla::parse(&emit).unwrap();
@@ -560,7 +560,7 @@ mod tests {
             .unwrap();
 
         let nla = NlaBuffer::new(&parent).unwrap();
-        assert!(nla.nested_flag());
+        assert!(nla.is_nested());
 
         let children: Vec<_> = nla.nlas().unwrap().collect();
         assert_eq!(children.len(), 2);
@@ -671,8 +671,8 @@ mod tests {
                 let _ = nla.length();
                 let _ = nla.value_length();
                 let _ = nla.kind();
-                let _ = nla.nested_flag();
-                let _ = nla.network_byte_order_flag();
+                let _ = nla.is_nested();
+                let _ = nla.is_network_byteorder();
                 let _ = nla.value();
             }
         }
@@ -754,8 +754,8 @@ mod tests {
         let mut out = Vec::new();
         FlagOverrideNla.emit(&mut out).unwrap();
         let nla = NlaBuffer::new(&out).unwrap();
-        assert!(nla.nested_flag());
-        assert!(nla.network_byte_order_flag());
+        assert!(nla.is_nested());
+        assert!(nla.is_network_byteorder());
     }
 
     #[test]
