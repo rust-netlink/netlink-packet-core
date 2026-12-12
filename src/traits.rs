@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: MIT
 
+use std::cell::RefCell;
+
 use crate::{
     nla_total_size, DecodeError, EncodeError, EncodeErrorKind, NetlinkHeader,
     NLA_F_NESTED, NLA_F_NET_BYTEORDER, NLA_HEADER_SIZE, NLA_MAX_VALUE_LEN,
     NLA_TYPE_MASK,
 };
 
+thread_local! {
+    static EMIT_SCRATCH: RefCell<Vec<Vec<u8>>> = RefCell::new(Vec::new());
+}
+
 /// Run `emit`, restoring `out` to its original length on error.
 ///
-/// This is the single rollback implementation shared by [`Emitable::emit`]
-/// and [`Nla::emit`]. It intentionally does not handle panics.
+/// This rollback implementation is used by [`Nla::emit`]. It intentionally
+/// does not handle panics.
 fn emit_with_rollback<F>(out: &mut Vec<u8>, emit: F) -> Result<(), EncodeError>
 where
     F: FnOnce(&mut Vec<u8>) -> Result<(), EncodeError>,
@@ -19,6 +25,17 @@ where
     if result.is_err() {
         out.truncate(start);
     }
+    result
+}
+
+fn with_emit_scratch<R>(emit: impl FnOnce(&mut Vec<u8>) -> R) -> R {
+    let mut scratch = EMIT_SCRATCH
+        .with(|pool| pool.borrow_mut().pop())
+        .unwrap_or_default();
+    scratch.clear();
+    let result = emit(&mut scratch);
+    scratch.clear();
+    EMIT_SCRATCH.with(|pool| pool.borrow_mut().push(scratch));
     result
 }
 
@@ -54,20 +71,16 @@ pub trait Emitable {
 
     /// Append the serialized value to `out`, rolling back on error.
     ///
-    /// This records the original length, calls [`Emitable::emit_value`], and
-    /// truncates `out` back to its original length if emission fails. A
-    /// successful emission that leaves `out` shorter than its original length
-    /// is reported as an [`EncodeErrorKind::Bug`].
+    /// Emission is performed in a private scratch buffer and appended to
+    /// `out` only after [`Emitable::emit_value`] succeeds. This keeps `out`
+    /// unchanged when emission fails, even if an implementation violates the
+    /// append-only requirement of `emit_value`.
     fn emit(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
-        let start = out.len();
-        emit_with_rollback(out, |out| self.emit_value(out))?;
-        if out.len() < start {
-            return Err(EncodeError::new(
-                EncodeErrorKind::Bug,
-                "value emitter truncated the buffer below its starting length",
-            ));
-        }
-        Ok(())
+        with_emit_scratch(|scratch| {
+            self.emit_value(scratch)?;
+            out.extend_from_slice(scratch);
+            Ok(())
+        })
     }
 }
 
@@ -257,10 +270,10 @@ mod tests {
     }
 
     #[test]
-    fn emit_value_truncating_below_start_is_an_error() {
+    fn emit_value_cannot_truncate_existing_buffer() {
         let mut out = vec![0xaa];
-        let error = ClearingEmitter.emit(&mut out).unwrap_err();
-        assert_eq!(error.kind(), EncodeErrorKind::Bug);
+        ClearingEmitter.emit(&mut out).unwrap();
+        assert_eq!(out, vec![0xaa]);
     }
 
     #[test]
