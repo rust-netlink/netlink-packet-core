@@ -188,8 +188,6 @@ where
 mod tests {
     use super::*;
 
-    use std::mem::size_of;
-
     fn emit<T: Emitable>(value: &T) -> Vec<u8> {
         let mut out = Vec::new();
         value.emit(&mut out).unwrap();
@@ -289,10 +287,12 @@ mod tests {
 
     #[test]
     fn test_done() {
+        use crate::ExtendedAckAttribute;
+
         let header = NetlinkHeader::default();
         let done_msg = DoneMessage {
             code: 0,
-            extended_ack: vec![6, 7, 8, 9],
+            extended_ack: vec![ExtendedAckAttribute::Cookie(vec![6, 7, 8, 9])],
         };
         let mut want = NetlinkMessage::new(
             header,
@@ -300,14 +300,14 @@ mod tests {
         );
 
         let buf = emit(&want);
-        assert_eq!(
-            buf.len(),
-            NETLINK_HEADER_LEN + size_of::<i32>() + done_msg.extended_ack.len()
-        );
+        assert_eq!(buf.len(), NETLINK_HEADER_LEN + emit(&done_msg).len());
 
         let done_buf = DoneBuffer::new(&buf[NETLINK_HEADER_LEN..]).unwrap();
         assert_eq!(done_buf.code(), done_msg.code);
-        assert_eq!(done_buf.extended_ack(), &done_msg.extended_ack);
+        assert_eq!(
+            done_buf.extended_ack(),
+            emit(&done_msg.extended_ack).as_slice()
+        );
 
         let got =
             NetlinkMessage::parse(&NetlinkBuffer::new(&buf).unwrap()).unwrap();
