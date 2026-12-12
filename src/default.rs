@@ -64,12 +64,6 @@ impl NetlinkDeserializable for DefaultMessage {
     }
 }
 
-impl From<DefaultMessage> for crate::NetlinkPayload<DefaultMessage> {
-    fn from(message: DefaultMessage) -> Self {
-        crate::NetlinkPayload::InnerMessage(message)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
