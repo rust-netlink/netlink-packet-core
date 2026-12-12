@@ -534,6 +534,11 @@ impl<'a, T: AsRef<[u8]> + ?Sized> ErrorBuffer<&'a T> {
 
     /// Return the echoed original request bytes.
     ///
+    /// When the enclosing message has [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS)
+    /// set, the returned slice includes the `NLMSG_ALIGN` padding between the
+    /// echoed request and the extended ACK attributes. The embedded netlink
+    /// header contains the unpadded request length.
+    ///
     /// When the enclosing message has neither
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) nor
     /// [`NLM_F_CAPPED`](crate::NLM_F_CAPPED) set, this is the whole payload
@@ -638,6 +643,11 @@ pub struct ErrorMessage {
     /// [Netlink message types]: https://kernel.org/doc/html/next/userspace-api/netlink/intro.html#netlink-message-types
     pub code: i32,
     /// The echoed original request, without the extended ACK attributes.
+    ///
+    /// When the enclosing message has [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS)
+    /// set, this includes the `NLMSG_ALIGN` padding between the echoed request
+    /// and the extended ACK attributes. The embedded netlink header contains
+    /// the unpadded request length.
     ///
     /// When the enclosing message has neither
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) nor
