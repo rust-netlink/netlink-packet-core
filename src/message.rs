@@ -18,7 +18,8 @@ use crate::{
 /// header written to the output gets its `length` from the number of bytes
 /// emitted and its `message_type` from `self.payload.message_type()`. They are
 /// not taken from `self.header`, which is left unchanged by emission. Emit a
-/// [`NetlinkHeader`] directly instead to write its fields verbatim.
+/// [`NetlinkHeader`] built with [`NetlinkHeader::from_wire`] directly instead
+/// to write its fields verbatim.
 ///
 /// If the payload contains extended ACK attributes, emission also sets
 /// [`NLM_F_ACK_TLVS`] in the emitted header, even when `self.header.flags`
@@ -33,7 +34,10 @@ pub struct NetlinkMessage<I> {
 }
 
 impl<I> NetlinkMessage<I> {
-    /// Create a new netlink message from the given header and payload
+    /// Create a new netlink message from the given header and payload.
+    ///
+    /// For an outbound message, construct the header with
+    /// [`NetlinkHeader::new`].
     pub fn new(header: NetlinkHeader, payload: NetlinkPayload<I>) -> Self {
         NetlinkMessage { header, payload }
     }
@@ -436,13 +440,7 @@ mod tests {
 
     #[test]
     fn emit_computes_header() {
-        let header = NetlinkHeader {
-            length: 1234,
-            message_type: 5678,
-            flags: 0x0001,
-            sequence_number: 42,
-            port_number: 7,
-        };
+        let header = NetlinkHeader::new(0x0001, 42, 7);
         let msg = NetlinkMessage::<FakeNetlinkInnerMessage>::new(
             header,
             NetlinkPayload::Noop,

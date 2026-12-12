@@ -37,9 +37,7 @@
 //!
 //! // Create the netlink message, that contains the rtnetlink
 //! // message
-//! let mut header = NetlinkHeader::default();
-//! header.sequence_number = 1;
-//! header.flags = NLM_F_DUMP | NLM_F_REQUEST;
+//! let header = NetlinkHeader::new(NLM_F_DUMP | NLM_F_REQUEST, 1, 0);
 //! let packet = NetlinkMessage::new(
 //!     header,
 //!     NetlinkPayload::from(RouteNetlinkMessage::GetLink(
