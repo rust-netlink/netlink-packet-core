@@ -5,8 +5,8 @@ use std::{fmt, io};
 use crate::{
     append_bytes, append_i32, append_u32, buffer::NETLINK_HEADER_LEN,
     parse_i32, parse_string, parse_u32, DefaultNla, Emitable, Field, Nla,
-    NlaBuffer, NlasIterator, Parseable, Rest, NLA_F_NESTED, NLA_HEADER_SIZE,
-    NLM_F_ACK_TLVS, NLM_F_CAPPED,
+    NlaBuffer, NlasIterator, Parseable, Rest, NLA_HEADER_SIZE, NLM_F_ACK_TLVS,
+    NLM_F_CAPPED,
 };
 
 const CODE: Field = 0..4;
@@ -415,10 +415,25 @@ impl Nla for ExtendedAckAttribute {
             Self::Msg(_) => NLMSGERR_ATTR_MSG,
             Self::Offset(_) => NLMSGERR_ATTR_OFFS,
             Self::Cookie(_) => NLMSGERR_ATTR_COOKIE,
-            Self::Policy(_) => NLMSGERR_ATTR_POLICY | NLA_F_NESTED,
+            Self::Policy(_) => NLMSGERR_ATTR_POLICY,
             Self::MissingType(_) => NLMSGERR_ATTR_MISS_TYPE,
             Self::MissingNest(_) => NLMSGERR_ATTR_MISS_NEST,
             Self::Other(nla) => nla.kind(),
+        }
+    }
+
+    fn is_nested(&self) -> bool {
+        match self {
+            Self::Policy(_) => true,
+            Self::Other(nla) => nla.is_nested(),
+            _ => false,
+        }
+    }
+
+    fn is_network_byteorder(&self) -> bool {
+        match self {
+            Self::Other(nla) => nla.is_network_byteorder(),
+            _ => false,
         }
     }
 }
@@ -916,6 +931,42 @@ mod extended_ack_tests {
         let msg = parse(&payload, NLM_F_ACK_TLVS).unwrap();
         assert_eq!(msg.original_request, payload[4..24]);
         assert_eq!(msg.extended_ack, attributes);
+    }
+
+    #[test]
+    fn policy_and_unknown_attribute_flags() {
+        use crate::{NlaBuffer, NLA_F_NESTED, NLA_F_NET_BYTEORDER};
+
+        let policy = ExtendedAckAttribute::Policy(vec![]);
+        assert_eq!(Nla::kind(&policy), NLMSGERR_ATTR_POLICY);
+        assert!(Nla::is_nested(&policy));
+        assert!(!Nla::is_network_byteorder(&policy));
+
+        let mut policy_buf = Vec::new();
+        policy.emit(&mut policy_buf).unwrap();
+        let policy_nla = NlaBuffer::new(&policy_buf).unwrap();
+        assert_eq!(policy_nla.kind(), NLMSGERR_ATTR_POLICY);
+        assert!(policy_nla.is_nested());
+        assert_eq!(
+            ExtendedAckAttribute::parse(&policy_nla).unwrap(),
+            policy
+        );
+
+        let other = ExtendedAckAttribute::Other(DefaultNla::new(
+            0x1234 | NLA_F_NESTED | NLA_F_NET_BYTEORDER,
+            vec![1],
+        ));
+        assert_eq!(Nla::kind(&other), 0x1234);
+        assert!(Nla::is_nested(&other));
+        assert!(Nla::is_network_byteorder(&other));
+
+        let mut other_buf = Vec::new();
+        other.emit(&mut other_buf).unwrap();
+        let other_nla = NlaBuffer::new(&other_buf).unwrap();
+        assert_eq!(other_nla.kind(), 0x1234);
+        assert!(other_nla.is_nested());
+        assert!(other_nla.is_network_byteorder());
+        assert_eq!(ExtendedAckAttribute::parse(&other_nla).unwrap(), other);
     }
 
     #[test]
