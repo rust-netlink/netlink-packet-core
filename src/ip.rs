@@ -34,7 +34,7 @@ const IPPROTO_ETHERNET: i32 = 143;
 const IPPROTO_RAW: i32 = 255;
 const IPPROTO_MPTCP: i32 = 262;
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 #[non_exhaustive]
 pub enum IpProtocol {
     Hopopts,
@@ -63,7 +63,6 @@ pub enum IpProtocol {
     Udplite,
     Mpls,
     Ethernet,
-    #[default]
     Raw,
     Mptcp,
     Other(i32),
@@ -163,11 +162,6 @@ impl TryFrom<IpProtocol> for u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn default_is_raw() {
-        assert_eq!(IpProtocol::default(), IpProtocol::Raw);
-    }
 
     #[test]
     fn u8_protocols_round_trip() {
