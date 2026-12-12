@@ -5,7 +5,6 @@ use std::fmt::Debug;
 use crate::{
     append_bytes,
     buffer::NETLINK_HEADER_LEN,
-    done::DONE_HEADER_LEN,
     payload::{NLMSG_DONE, NLMSG_ERROR, NLMSG_NOOP, NLMSG_OVERRUN},
     DecodeError, DoneBuffer, DoneMessage, Emitable, EncodeError,
     EncodeErrorKind, ErrorBuffer, ErrorContext, ErrorMessage, NetlinkBuffer,
@@ -77,16 +76,9 @@ where
             }
             NLMSG_NOOP => Noop,
             NLMSG_DONE => {
-                // Linux kernel allows zero sized of NLMSG_DONE
-                let msg = if bytes.is_empty() {
-                    DoneBuffer::new(&[0u8; DONE_HEADER_LEN])
-                        .and_then(|buf| DoneMessage::parse(&buf))
-                        .context("failed to parse NLMSG_DONE")?
-                } else {
-                    DoneBuffer::new(&bytes)
-                        .and_then(|buf| DoneMessage::parse(&buf))
-                        .context("failed to parse NLMSG_DONE")?
-                };
+                let msg = DoneBuffer::new(&bytes)
+                    .and_then(|buf| DoneMessage::parse(&buf))
+                    .context("failed to parse NLMSG_DONE")?;
                 Done(msg)
             }
             NLMSG_OVERRUN => Overrun(bytes.to_vec()),
