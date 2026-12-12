@@ -288,20 +288,6 @@ impl std::fmt::Display for EncodeError {
 impl std::error::Error for EncodeError {}
 
 impl DecodeError {
-    pub fn invalid_buffer(
-        name: &str,
-        received: usize,
-        minimum_length: usize,
-    ) -> Self {
-        Self::new(
-            DecodeErrorKind::BufferTooSmall,
-            format!(
-                "Invalid buffer {name}. Expected at least {minimum_length} \
-                 bytes, received {received} bytes"
-            ),
-        )
-    }
-
     pub fn invalid_mac_address(received: usize) -> Self {
         Self::new(
             DecodeErrorKind::InvalidValue,
@@ -362,12 +348,13 @@ impl DecodeError {
         )
     }
 
-    pub fn buffer_too_small(buffer_len: usize, value_len: usize) -> Self {
+    /// Create an error for a buffer shorter than the decoded value.
+    pub fn buffer_too_small(buffer_len: usize, minimum_length: usize) -> Self {
         Self::new(
             DecodeErrorKind::BufferTooSmall,
             format!(
                 "Buffer too small: {buffer_len} (should be at least \
-                 {value_len} bytes)"
+                 {minimum_length} bytes)"
             ),
         )
     }
