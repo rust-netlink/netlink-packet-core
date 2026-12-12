@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    append_bytes, DecodeError, Emitable, EncodeError, NetlinkDeserializable,
-    NetlinkHeader, NetlinkMessagePayload,
+    append_bytes, DecodeError, EmitWriter, Emitable, EncodeError,
+    NetlinkDeserializable, NetlinkHeader, NetlinkMessagePayload,
 };
 
 /// An opaque netlink message whose type is unknown to the caller.
@@ -43,7 +43,7 @@ impl DefaultMessage {
 }
 
 impl Emitable for DefaultMessage {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         append_bytes(out, &self.payload);
         Ok(())
     }

@@ -3,7 +3,7 @@
 use crate::{
     append_bytes,
     traits::{Emitable, Nla, Parseable, ParseableParametrized},
-    DecodeError, EncodeError,
+    DecodeError, EmitWriter, EncodeError,
 };
 
 /// Identify the bits that represent the "nested" flag of a netlink attribute.
@@ -233,7 +233,7 @@ impl DefaultNla {
 }
 
 impl Nla for DefaultNla {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         append_bytes(out, &self.value);
         Ok(())
     }
@@ -275,28 +275,28 @@ impl<'a> Parseable<NlaBuffer<'a>> for DefaultNla {
 }
 
 impl<T: Nla> Emitable for [T] {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         for nla in self {
-            nla.emit(out)?;
+            nla.emit_nested(out)?;
         }
         Ok(())
     }
 }
 
 impl<T: Nla> Emitable for &[T] {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         <[T] as Emitable>::emit_value(*self, out)
     }
 }
 
 impl<T: Nla> Emitable for Vec<T> {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         <[T] as Emitable>::emit_value(self.as_slice(), out)
     }
 }
 
 impl<T: Nla, const N: usize> Emitable for [T; N] {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         <[T] as Emitable>::emit_value(self.as_slice(), out)
     }
 }
@@ -732,7 +732,10 @@ mod tests {
     struct FlagOverrideNla;
 
     impl Nla for FlagOverrideNla {
-        fn emit_value(&self, _out: &mut Vec<u8>) -> Result<(), EncodeError> {
+        fn emit_value(
+            &self,
+            _out: &mut EmitWriter<'_>,
+        ) -> Result<(), EncodeError> {
             Ok(())
         }
 
@@ -749,13 +752,14 @@ mod tests {
         }
     }
 
-    struct TruncatingNla;
+    struct PatchingNla;
 
-    impl Nla for TruncatingNla {
-        fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
-            let len = out.len();
-            out.truncate(len.saturating_sub(2));
-            Ok(())
+    impl Nla for PatchingNla {
+        fn emit_value(
+            &self,
+            out: &mut EmitWriter<'_>,
+        ) -> Result<(), EncodeError> {
+            out.patch(0, &[0xbb])
         }
 
         fn kind(&self) -> u16 {
@@ -764,9 +768,9 @@ mod tests {
     }
 
     #[test]
-    fn nla_value_truncating_below_header_is_an_error() {
+    fn nla_value_cannot_patch_an_outer_frame() {
         let mut out = vec![0xaa];
-        let error = TruncatingNla.emit(&mut out).unwrap_err();
+        let error = PatchingNla.emit(&mut out).unwrap_err();
         assert_eq!(error.kind(), crate::EncodeErrorKind::Bug);
         assert_eq!(out, vec![0xaa]);
     }

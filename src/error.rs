@@ -4,9 +4,9 @@ use std::{fmt, io};
 
 use crate::{
     append_bytes, append_i32, append_u32, buffer::NETLINK_HEADER_LEN,
-    parse_i32, parse_string, parse_u32, DefaultNla, Emitable, Field, Nla,
-    NlaBuffer, NlasIterator, Parseable, Rest, NLA_F_NESTED, NLA_HEADER_SIZE,
-    NLM_F_ACK_TLVS, NLM_F_CAPPED,
+    parse_i32, parse_string, parse_u32, DefaultNla, EmitWriter, Emitable,
+    Field, Nla, NlaBuffer, NlasIterator, Parseable, Rest, NLA_F_NESTED,
+    NLA_HEADER_SIZE, NLM_F_ACK_TLVS, NLM_F_CAPPED,
 };
 
 const CODE: Field = 0..4;
@@ -390,7 +390,7 @@ pub enum ExtendedAckAttribute {
 }
 
 impl Nla for ExtendedAckAttribute {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         match self {
             Self::Msg(msg) => {
                 append_bytes(out, msg.as_bytes());
@@ -402,7 +402,7 @@ impl Nla for ExtendedAckAttribute {
             Self::Cookie(cookie) => append_bytes(out, cookie),
             Self::Policy(nlas) => {
                 for nla in nlas {
-                    nla.emit(out)?;
+                    nla.emit_nested(out)?;
                 }
             }
             Self::Other(nla) => nla.emit_value(out)?,
@@ -668,7 +668,7 @@ pub struct ErrorMessage {
 }
 
 impl Emitable for ErrorMessage {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         if !self.extended_ack.is_empty() {
             // Standalone emission has no enclosing netlink header, so infer
             // whether the request is capped from its own length. A caller
@@ -684,14 +684,14 @@ impl Emitable for ErrorMessage {
                 - self.original_request.len() % NLMSG_ALIGNTO)
                 % NLMSG_ALIGNTO;
             if padding != 0 {
-                let end = out.len().checked_add(padding).ok_or_else(|| {
+                out.len().checked_add(padding).ok_or_else(|| {
                     EncodeError::length_overflow("extended ACK request padding")
                 })?;
                 // Extended ACK attributes start at an NLMSG_ALIGN boundary.
-                out.resize(end, 0);
+                out.append_zeroed(padding);
             }
         }
-        self.extended_ack.emit(out)
+        self.extended_ack.emit_nested(out)
     }
 }
 
@@ -1187,7 +1187,7 @@ mod extended_ack_tests {
             };
 
             let mut emitted = Vec::new();
-            let error = msg.emit_value(&mut emitted).unwrap_err();
+            let error = msg.emit(&mut emitted).unwrap_err();
             assert_eq!(error.kind(), EncodeErrorKind::InvalidValue);
             assert!(emitted.is_empty());
         }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    append_i32, parse_i32, DecodeError, DecodeErrorKind, Emitable, EncodeError,
-    EncodeErrorKind, ErrorContext, ExtendedAckAttribute, Field, Parseable,
-    Rest,
+    append_i32, parse_i32, DecodeError, DecodeErrorKind, EmitWriter, Emitable,
+    EncodeError, EncodeErrorKind, ErrorContext, ExtendedAckAttribute, Field,
+    Parseable, Rest,
 };
 
 const CODE: Field = 0..4;
@@ -145,9 +145,9 @@ impl DoneMessage {
 }
 
 impl Emitable for DoneMessage {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         append_i32(out, self.code);
-        self.extended_ack.emit(out)
+        self.extended_ack.emit_nested(out)
     }
 }
 

@@ -6,7 +6,7 @@ use crate::{
     append_bytes,
     buffer::NETLINK_HEADER_LEN,
     payload::{NLMSG_DONE, NLMSG_ERROR, NLMSG_NOOP, NLMSG_OVERRUN},
-    DecodeError, DoneBuffer, DoneMessage, Emitable, EncodeError,
+    DecodeError, DoneBuffer, DoneMessage, EmitWriter, Emitable, EncodeError,
     EncodeErrorKind, ErrorBuffer, ErrorContext, ErrorMessage, NetlinkBuffer,
     NetlinkDeserializable, NetlinkHeader, NetlinkMessagePayload,
     NetlinkPayload, Parseable, NLM_F_ACK_TLVS, NLM_F_CAPPED,
@@ -120,7 +120,7 @@ impl<I> Emitable for NetlinkMessage<I>
 where
     I: NetlinkMessagePayload,
 {
-    fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
         use self::NetlinkPayload::*;
 
         let start = out.len();
@@ -133,11 +133,11 @@ where
         let header_end = start
             .checked_add(NETLINK_HEADER_LEN)
             .ok_or_else(|| EncodeError::length_overflow("netlink message"))?;
-        out.resize(header_end, 0);
+        out.append_zeroed(header_end - start);
 
         match &self.payload {
             Noop => {}
-            Done(msg) => msg.emit(out)?,
+            Done(msg) => msg.emit_nested(out)?,
             Overrun(bytes) => append_bytes(out, bytes),
             Error(msg) => {
                 if flags & NLM_F_ACK_TLVS != 0 {
@@ -145,9 +145,9 @@ where
                         self.header.flags & NLM_F_CAPPED != 0,
                     )?;
                 }
-                msg.emit(out)?
+                msg.emit_nested(out)?
             }
-            InnerMessage(msg) => msg.emit(out)?,
+            InnerMessage(msg) => msg.emit_nested(out)?,
         }
 
         if out.len() < header_end {
@@ -166,13 +166,11 @@ where
             ));
         }
 
-        out[start..start + 4].copy_from_slice(&(total as u32).to_ne_bytes());
-        out[start + 4..start + 6].copy_from_slice(&message_type.to_ne_bytes());
-        out[start + 6..start + 8].copy_from_slice(&flags.to_ne_bytes());
-        out[start + 8..start + 12]
-            .copy_from_slice(&self.header.sequence_number.to_ne_bytes());
-        out[start + 12..header_end]
-            .copy_from_slice(&self.header.port_number.to_ne_bytes());
+        out.patch(start, &(total as u32).to_ne_bytes())?;
+        out.patch(start + 4, &message_type.to_ne_bytes())?;
+        out.patch(start + 6, &flags.to_ne_bytes())?;
+        out.patch(start + 8, &self.header.sequence_number.to_ne_bytes())?;
+        out.patch(start + 12, &self.header.port_number.to_ne_bytes())?;
         Ok(())
     }
 }
@@ -213,7 +211,10 @@ mod tests {
     struct FakeNetlinkInnerMessage;
 
     impl Emitable for FakeNetlinkInnerMessage {
-        fn emit_value(&self, _out: &mut Vec<u8>) -> Result<(), EncodeError> {
+        fn emit_value(
+            &self,
+            _out: &mut EmitWriter<'_>,
+        ) -> Result<(), EncodeError> {
             unimplemented!("unused by tests")
         }
     }
@@ -241,7 +242,10 @@ mod tests {
     struct FailingDeserializeMessage;
 
     impl Emitable for FailingDeserializeMessage {
-        fn emit_value(&self, _out: &mut Vec<u8>) -> Result<(), EncodeError> {
+        fn emit_value(
+            &self,
+            _out: &mut EmitWriter<'_>,
+        ) -> Result<(), EncodeError> {
             Ok(())
         }
     }
@@ -268,7 +272,10 @@ mod tests {
     struct FailingInnerMessage;
 
     impl Emitable for FailingInnerMessage {
-        fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+        fn emit_value(
+            &self,
+            out: &mut EmitWriter<'_>,
+        ) -> Result<(), EncodeError> {
             out.extend_from_slice(&[1, 2, 3]);
             Err(EncodeError::new(
                 EncodeErrorKind::Bug,
@@ -284,17 +291,18 @@ mod tests {
     }
 
     #[derive(Clone, Debug, Default, PartialEq)]
-    struct TruncatingInnerMessage;
+    struct PatchingInnerMessage;
 
-    impl Emitable for TruncatingInnerMessage {
-        fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
-            let len = out.len();
-            out.truncate(len.saturating_sub(4));
-            Ok(())
+    impl Emitable for PatchingInnerMessage {
+        fn emit_value(
+            &self,
+            out: &mut EmitWriter<'_>,
+        ) -> Result<(), EncodeError> {
+            out.patch(0, &[0xbb])
         }
     }
 
-    impl NetlinkMessagePayload for TruncatingInnerMessage {
+    impl NetlinkMessagePayload for PatchingInnerMessage {
         fn message_type(&self) -> u16 {
             TEST_MESSAGE_TYPE
         }
@@ -459,16 +467,16 @@ mod tests {
     }
 
     #[test]
-    fn inner_message_cannot_truncate_message_header() {
-        let msg = NetlinkMessage::<TruncatingInnerMessage>::new(
+    fn inner_message_cannot_patch_message_header() {
+        let msg = NetlinkMessage::<PatchingInnerMessage>::new(
             NetlinkHeader::default(),
-            NetlinkPayload::InnerMessage(TruncatingInnerMessage),
+            NetlinkPayload::InnerMessage(PatchingInnerMessage),
         );
 
         let mut out = vec![0xaa, 0xbb];
-        msg.emit(&mut out).unwrap();
-        assert_eq!(&out[..2], &[0xaa, 0xbb]);
-        assert_eq!(out.len(), 2 + NETLINK_HEADER_LEN);
+        let error = msg.emit(&mut out).unwrap_err();
+        assert_eq!(error.kind(), crate::EncodeErrorKind::Bug);
+        assert_eq!(out, vec![0xaa, 0xbb]);
     }
 
     #[test]

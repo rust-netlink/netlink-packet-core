@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 use netlink_packet_core::{
-    DecodeError, DecodeErrorKind, Emitable, EncodeError, NetlinkDeserializable,
-    NetlinkHeader, NetlinkMessage, NetlinkMessagePayload,
+    DecodeError, DecodeErrorKind, EmitWriter, Emitable, EncodeError,
+    NetlinkDeserializable, NetlinkHeader, NetlinkMessage,
+    NetlinkMessagePayload,
 };
 
 // PingPongMessage represent the messages for the "ping-pong" netlink
@@ -39,10 +40,13 @@ impl NetlinkDeserializable for PingPongMessage {
 // Emitable provides the wire bytes; NetlinkMessagePayload provides the message
 // type used in the netlink header.
 impl Emitable for PingPongMessage {
-    fn emit_value(&self, buffer: &mut Vec<u8>) -> Result<(), EncodeError> {
+    fn emit_value(
+        &self,
+        buffer: &mut EmitWriter<'_>,
+    ) -> Result<(), EncodeError> {
         match self {
             PingPongMessage::Ping(vec) | PingPongMessage::Pong(vec) => {
-                buffer.extend_from_slice(vec);
+                buffer.append(vec);
             }
         }
         Ok(())
