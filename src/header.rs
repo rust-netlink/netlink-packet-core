@@ -53,6 +53,27 @@ pub struct NetlinkHeader {
 impl NetlinkHeader {
     /// Length of the netlink header in bytes.
     pub const LEN: usize = crate::buffer::NETLINK_HEADER_LEN;
+
+    /// Create a netlink header from all of its wire fields.
+    ///
+    /// When the header is used in a [`NetlinkMessage`](crate::NetlinkMessage),
+    /// emission recomputes `length` and `message_type` from the payload and
+    /// leaves this header unchanged.
+    pub const fn new(
+        length: u32,
+        message_type: u16,
+        flags: u16,
+        sequence_number: u32,
+        port_number: u32,
+    ) -> Self {
+        Self {
+            length,
+            message_type,
+            flags,
+            sequence_number,
+            port_number,
+        }
+    }
 }
 
 impl Emitable for NetlinkHeader {
@@ -115,13 +136,13 @@ mod tests {
 
     #[test]
     fn repr_emit() {
-        let repr = NetlinkHeader {
-            length: 40,
-            message_type: RTM_GETLINK,
-            sequence_number: 1_526_271_540,
-            flags: NLM_F_ROOT | NLM_F_REQUEST | NLM_F_MATCH,
-            port_number: 0,
-        };
+        let repr = NetlinkHeader::new(
+            40,
+            RTM_GETLINK,
+            NLM_F_ROOT | NLM_F_REQUEST | NLM_F_MATCH,
+            1_526_271_540,
+            0,
+        );
         let mut buf = Vec::new();
         repr.emit(&mut buf).unwrap();
         assert_eq!(buf.len(), 16);
