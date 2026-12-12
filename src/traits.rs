@@ -9,7 +9,8 @@ use crate::{
 };
 
 thread_local! {
-    static EMIT_SCRATCH: RefCell<Vec<Vec<u8>>> = RefCell::new(Vec::new());
+    static EMIT_SCRATCH: RefCell<Vec<Vec<u8>>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Run `emit`, restoring `out` to its original length on error.
