@@ -239,7 +239,15 @@ impl Nla for DefaultNla {
     }
 
     fn kind(&self) -> u16 {
-        self.kind
+        self.kind & NLA_TYPE_MASK
+    }
+
+    fn is_nested(&self) -> bool {
+        (self.kind & NLA_F_NESTED) != 0
+    }
+
+    fn is_network_byteorder(&self) -> bool {
+        (self.kind & NLA_F_NET_BYTEORDER) != 0
     }
 }
 
@@ -483,9 +491,15 @@ mod tests {
         assert!(emit.is_nested());
         assert!(emit.is_network_byteorder());
 
+        // `kind()` is the bare type; the flags are exposed separately.
+        assert_eq!(Nla::kind(&nla), 0x0005);
+        assert_eq!(Nla::kind(&nla), emit.kind());
+
         // The parse -> emit round trip must preserve both flags.
         let reparsed = DefaultNla::parse(&emit).unwrap();
-        assert_eq!(Nla::kind(&reparsed), kind);
+        assert_eq!(Nla::kind(&reparsed), 0x0005);
+        assert!(Nla::is_nested(&reparsed));
+        assert!(Nla::is_network_byteorder(&reparsed));
         let mut reemitted_buffer = Vec::new();
         reparsed.emit(&mut reemitted_buffer).unwrap();
         assert_eq!(emitted_buffer, reemitted_buffer);
