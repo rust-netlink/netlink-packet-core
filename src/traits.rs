@@ -130,18 +130,16 @@ pub trait Nla {
     /// restore `out` themselves.
     fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError>;
 
-    /// Return the attribute type word.
+    /// Return the bare attribute type, without flag bits.
     ///
-    /// Implementations should include the [`NLA_F_NESTED`] and/or
-    /// [`NLA_F_NET_BYTEORDER`] flag bits when those flags apply.
-    /// [`Nla::is_nested`] and [`Nla::is_network_byteorder`] derive their
-    /// default results from these bits, and [`Nla::emit`] re-adds them to
-    /// the emitted type field.
+    /// Implementations should always keep this value bare: do not include
+    /// [`NLA_F_NESTED`] or [`NLA_F_NET_BYTEORDER`]. Override
+    /// [`Nla::is_nested`] and [`Nla::is_network_byteorder`] instead to report
+    /// those flags. [`Nla::emit`] adds them to the emitted type field.
     ///
-    /// Implementations that prefer to return only the attribute type may
-    /// override those flag methods instead. Callers that need the bare
-    /// attribute type can mask the result with
-    /// [`NLA_TYPE_MASK`](crate::NLA_TYPE_MASK).
+    /// For compatibility, the default flag methods still derive their results
+    /// from flag bits returned here. New implementations should override the
+    /// flag methods rather than relying on that behavior.
     fn kind(&self) -> u16;
 
     /// Append this attribute, including its header and padding, to `out`.
@@ -203,10 +201,9 @@ pub trait Nla {
 
     /// Return whether this attribute should have [`NLA_F_NESTED`] set.
     ///
-    /// The default implementation derives the flag from [`Nla::kind`].
-    /// Implementations should normally return the flag bit from
-    /// [`Nla::kind`]; they may instead override this method when they keep
-    /// [`Nla::kind`] as the bare attribute type.
+    /// The default implementation derives the flag from [`Nla::kind`] for
+    /// compatibility. Implementations should keep [`Nla::kind`] bare and
+    /// override this method when the flag applies.
     #[inline]
     fn is_nested(&self) -> bool {
         (self.kind() & NLA_F_NESTED) != 0
@@ -214,10 +211,9 @@ pub trait Nla {
 
     /// Return whether this attribute should have [`NLA_F_NET_BYTEORDER`] set.
     ///
-    /// The default implementation derives the flag from [`Nla::kind`].
-    /// Implementations should normally return the flag bit from
-    /// [`Nla::kind`]; they may instead override this method when they keep
-    /// [`Nla::kind`] as the bare attribute type.
+    /// The default implementation derives the flag from [`Nla::kind`] for
+    /// compatibility. Implementations should keep [`Nla::kind`] bare and
+    /// override this method when the flag applies.
     #[inline]
     fn is_network_byteorder(&self) -> bool {
         (self.kind() & NLA_F_NET_BYTEORDER) != 0
