@@ -414,16 +414,16 @@ mod tests {
     }
 
     #[test]
-    fn inner_message_truncation_is_an_error() {
+    fn inner_message_cannot_truncate_message_header() {
         let msg = NetlinkMessage::<TruncatingInnerMessage>::new(
             NetlinkHeader::default(),
             NetlinkPayload::InnerMessage(TruncatingInnerMessage),
         );
 
         let mut out = vec![0xaa, 0xbb];
-        let error = msg.emit(&mut out).unwrap_err();
-        assert_eq!(error.kind(), crate::EncodeErrorKind::Bug);
-        assert_eq!(out, vec![0xaa, 0xbb]);
+        msg.emit(&mut out).unwrap();
+        assert_eq!(&out[..2], &[0xaa, 0xbb]);
+        assert_eq!(out.len(), 2 + NETLINK_HEADER_LEN);
     }
 
     #[test]
