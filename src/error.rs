@@ -640,6 +640,12 @@ pub struct ErrorMessage {
     pub original_request: Vec<u8>,
     /// Extended ACK attributes, if the enclosing message has the
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) flag.
+    ///
+    /// When this message is emitted in a [`NetlinkMessage`], a non-empty
+    /// `extended_ack` causes [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) to be
+    /// set in the emitted header.
+    ///
+    /// [`NetlinkMessage`]: crate::NetlinkMessage
     pub extended_ack: Vec<ExtendedAckAttribute>,
 }
 
