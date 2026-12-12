@@ -483,22 +483,12 @@ impl<T: AsRef<[u8]>> ErrorBuffer<T> {
     /// Check that the buffer is large enough to contain an error code and
     /// create an `ErrorBuffer` from it.
     ///
-    /// The buffer is parsed without knowledge of the netlink header flags, so
-    /// extended ACK attributes cannot be separated from the echoed original
-    /// request. Use [`ErrorBuffer::new_with_flags`] with the flags of the
-    /// enclosing `NLMSG_ERROR` message to parse extended ACKs.
-    pub fn new(buffer: T) -> Result<Self, DecodeError> {
-        Self::new_with_flags(buffer, 0)
-    }
-
-    /// Create an `ErrorBuffer` from an `NLMSG_ERROR` payload and the flags of
-    /// the enclosing netlink header.
-    ///
-    /// The flags are used to locate the extended ACK attributes: the kernel
-    /// sets [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) when attributes are
-    /// present and [`NLM_F_CAPPED`](crate::NLM_F_CAPPED) when the echoed
-    /// original request was truncated to its header.
-    pub fn new_with_flags(buffer: T, flags: u16) -> Result<Self, DecodeError> {
+    /// `flags` must be the flags of the enclosing `NLMSG_ERROR` message. They
+    /// are used to locate the extended ACK attributes: the kernel sets
+    /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) when attributes are present
+    /// and [`NLM_F_CAPPED`](crate::NLM_F_CAPPED) when the echoed original
+    /// request was truncated to its header.
+    pub fn new(buffer: T, flags: u16) -> Result<Self, DecodeError> {
         let packet = ErrorBuffer { buffer, flags };
         packet
             .check_buffer_length()
@@ -756,7 +746,8 @@ mod tests {
 
     #[test]
     fn new_reports_decode_error_kind() {
-        let err = ErrorBuffer::new(vec![0; ERROR_HEADER_LEN - 1]).unwrap_err();
+        let err =
+            ErrorBuffer::new(vec![0; ERROR_HEADER_LEN - 1], 0).unwrap_err();
         assert_eq!(err.kind(), crate::DecodeErrorKind::BufferTooSmall);
     }
 
@@ -791,7 +782,7 @@ mod tests {
     #[test]
     fn parse_ack() {
         let bytes = vec![0, 0, 0, 0];
-        let msg = ErrorBuffer::new(&bytes)
+        let msg = ErrorBuffer::new(&bytes, 0)
             .and_then(|buf| ErrorMessage::parse(&buf))
             .expect("failed to parse NLMSG_ERROR");
         assert_eq!(
@@ -810,7 +801,7 @@ mod tests {
         let error_code: i32 = -1234;
         let mut bytes = vec![0, 0, 0, 0];
         bytes.copy_from_slice(&error_code.to_ne_bytes());
-        let msg = ErrorBuffer::new(&bytes)
+        let msg = ErrorBuffer::new(&bytes, 0)
             .and_then(|buf| ErrorMessage::parse(&buf))
             .expect("failed to parse NLMSG_ERROR");
         assert_eq!(
@@ -828,7 +819,7 @@ mod tests {
     fn nack_with_min_code_not_panic() {
         let mut bytes = vec![0, 0, 0, 0];
         bytes.copy_from_slice(&i32::MIN.to_ne_bytes());
-        let msg = ErrorBuffer::new(&bytes)
+        let msg = ErrorBuffer::new(&bytes, 0)
             .and_then(|buf| ErrorMessage::parse(&buf))
             .expect("failed to parse NLMSG_ERROR");
         assert_eq!(msg.code, i32::MIN);
@@ -879,7 +870,7 @@ mod extended_ack_tests {
         payload: &T,
         flags: u16,
     ) -> Result<ErrorMessage, DecodeError> {
-        let buf = ErrorBuffer::new_with_flags(payload, flags)?;
+        let buf = ErrorBuffer::new(payload, flags)?;
         ErrorMessage::parse(&buf)
     }
 
@@ -947,10 +938,7 @@ mod extended_ack_tests {
         let policy_nla = NlaBuffer::new(&policy_buf).unwrap();
         assert_eq!(policy_nla.kind(), NLMSGERR_ATTR_POLICY);
         assert!(policy_nla.is_nested());
-        assert_eq!(
-            ExtendedAckAttribute::parse(&policy_nla).unwrap(),
-            policy
-        );
+        assert_eq!(ExtendedAckAttribute::parse(&policy_nla).unwrap(), policy);
 
         let other = ExtendedAckAttribute::Other(DefaultNla::new(
             0x1234 | NLA_F_NESTED | NLA_F_NET_BYTEORDER,
@@ -1017,7 +1005,7 @@ mod extended_ack_tests {
             vec![ExtendedAckAttribute::Msg("invalid argument".into())];
         let payload = error_payload(-22, &request, &attributes);
 
-        let msg = ErrorBuffer::new(&payload)
+        let msg = ErrorBuffer::new(&payload, 0)
             .and_then(|buf| ErrorMessage::parse(&buf))
             .unwrap();
         assert_eq!(msg.original_request, payload[4..]);
