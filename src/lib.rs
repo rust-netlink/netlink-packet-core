@@ -218,6 +218,7 @@ mod default;
 mod done;
 mod error;
 mod header;
+mod ip;
 mod mac;
 mod message;
 mod nla;
@@ -239,6 +240,7 @@ pub use self::error::{
     ErrorContext, ErrorMessage, ExtendedAckAttribute,
 };
 pub use self::header::NetlinkHeader;
+pub use self::ip::IpProtocol;
 pub use self::mac::EthernetProtocol;
 pub use self::message::NetlinkMessage;
 pub use self::nla::{
