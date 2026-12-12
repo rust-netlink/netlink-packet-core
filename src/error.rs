@@ -5,8 +5,8 @@ use std::{fmt, io};
 use crate::{
     append_bytes, append_i32, append_u32, buffer::NETLINK_HEADER_LEN,
     parse_i32, parse_string, parse_u32, DefaultNla, Emitable, Field, Nla,
-    NlaBuffer, NlasIterator, Parseable, Rest, NLA_HEADER_SIZE, NLM_F_ACK_TLVS,
-    NLM_F_CAPPED,
+    NlaBuffer, NlasIterator, Parseable, Rest, NLA_F_NESTED, NLA_HEADER_SIZE,
+    NLM_F_ACK_TLVS, NLM_F_CAPPED,
 };
 
 const CODE: Field = 0..4;
@@ -415,7 +415,7 @@ impl Nla for ExtendedAckAttribute {
             Self::Msg(_) => NLMSGERR_ATTR_MSG,
             Self::Offset(_) => NLMSGERR_ATTR_OFFS,
             Self::Cookie(_) => NLMSGERR_ATTR_COOKIE,
-            Self::Policy(_) => NLMSGERR_ATTR_POLICY,
+            Self::Policy(_) => NLMSGERR_ATTR_POLICY | NLA_F_NESTED,
             Self::MissingType(_) => NLMSGERR_ATTR_MISS_TYPE,
             Self::MissingNest(_) => NLMSGERR_ATTR_MISS_NEST,
             Self::Other(nla) => nla.kind(),
@@ -966,7 +966,8 @@ mod extended_ack_tests {
         use crate::{NlaBuffer, NLA_F_NESTED, NLA_F_NET_BYTEORDER};
 
         let policy = ExtendedAckAttribute::Policy(vec![]);
-        assert_eq!(Nla::kind(&policy), NLMSGERR_ATTR_POLICY);
+        assert_eq!(Nla::kind(&policy), NLMSGERR_ATTR_POLICY | NLA_F_NESTED);
+        assert_eq!(Nla::kind_bare(&policy), NLMSGERR_ATTR_POLICY);
         assert!(Nla::is_nested(&policy));
         assert!(!Nla::is_network_byteorder(&policy));
 
@@ -981,7 +982,11 @@ mod extended_ack_tests {
             0x1234 | NLA_F_NESTED | NLA_F_NET_BYTEORDER,
             vec![1],
         ));
-        assert_eq!(Nla::kind(&other), 0x1234);
+        assert_eq!(
+            Nla::kind(&other),
+            0x1234 | NLA_F_NESTED | NLA_F_NET_BYTEORDER
+        );
+        assert_eq!(Nla::kind_bare(&other), 0x1234);
         assert!(Nla::is_nested(&other));
         assert!(Nla::is_network_byteorder(&other));
 

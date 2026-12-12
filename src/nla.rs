@@ -239,6 +239,10 @@ impl Nla for DefaultNla {
     }
 
     fn kind(&self) -> u16 {
+        self.kind
+    }
+
+    fn kind_bare(&self) -> u16 {
         self.kind & NLA_TYPE_MASK
     }
 
@@ -491,13 +495,15 @@ mod tests {
         assert!(emit.is_nested());
         assert!(emit.is_network_byteorder());
 
-        // `kind()` is the bare type; the flags are exposed separately.
-        assert_eq!(Nla::kind(&nla), 0x0005);
-        assert_eq!(Nla::kind(&nla), emit.kind());
+        // `kind()` is the raw wire type word; `kind_bare()` removes the flags.
+        assert_eq!(Nla::kind(&nla), kind);
+        assert_eq!(Nla::kind_bare(&nla), 0x0005);
+        assert_eq!(Nla::kind_bare(&nla), emit.kind());
 
         // The parse -> emit round trip must preserve both flags.
         let reparsed = DefaultNla::parse(&emit).unwrap();
-        assert_eq!(Nla::kind(&reparsed), 0x0005);
+        assert_eq!(Nla::kind(&reparsed), kind);
+        assert_eq!(Nla::kind_bare(&reparsed), 0x0005);
         assert!(Nla::is_nested(&reparsed));
         assert!(Nla::is_network_byteorder(&reparsed));
         let mut reemitted_buffer = Vec::new();
@@ -709,8 +715,10 @@ mod tests {
     fn kind_is_not_ambiguous() {
         use crate::*;
 
-        let nla = DefaultNla::new(1, vec![]);
-        assert_eq!(nla.kind(), 1);
+        let kind = NLA_F_NESTED | NLA_F_NET_BYTEORDER | 1;
+        let nla = DefaultNla::new(kind, vec![]);
+        assert_eq!(nla.kind(), kind);
+        assert_eq!(nla.kind_bare(), 1);
     }
 
     #[test]
