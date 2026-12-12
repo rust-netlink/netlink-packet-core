@@ -38,3 +38,14 @@ where
         }
     }
 }
+
+impl<I> NetlinkPayload<I> {
+    /// Return whether this payload carries extended ACK attributes.
+    pub(crate) fn has_extended_ack(&self) -> bool {
+        match self {
+            NetlinkPayload::Done(msg) => !msg.extended_ack.is_empty(),
+            NetlinkPayload::Error(msg) => !msg.extended_ack.is_empty(),
+            _ => false,
+        }
+    }
+}
