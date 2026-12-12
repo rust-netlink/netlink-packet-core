@@ -54,12 +54,28 @@ impl NetlinkHeader {
     /// Length of the netlink header in bytes.
     pub const LEN: usize = crate::buffer::NETLINK_HEADER_LEN;
 
+    /// Create a header for an outbound
+    /// [`NetlinkMessage`](crate::NetlinkMessage).
+    ///
+    /// `length` and `message_type` are derived from the encoded payload when
+    /// the message is emitted, so they are initialized to zero here. Emit the
+    /// header on its own only when it was built with
+    /// [`NetlinkHeader::from_wire`].
+    pub const fn new(
+        flags: u16,
+        sequence_number: u32,
+        port_number: u32,
+    ) -> Self {
+        Self::from_wire(0, 0, flags, sequence_number, port_number)
+    }
+
     /// Create a netlink header from all of its wire fields.
     ///
-    /// When the header is used in a [`NetlinkMessage`](crate::NetlinkMessage),
+    /// Emitting this header directly writes every field verbatim. When the
+    /// header is used in a [`NetlinkMessage`](crate::NetlinkMessage), message
     /// emission recomputes `length` and `message_type` from the payload and
     /// leaves this header unchanged.
-    pub const fn new(
+    pub const fn from_wire(
         length: u32,
         message_type: u16,
         flags: u16,
@@ -146,7 +162,7 @@ mod tests {
 
     #[test]
     fn repr_emit() {
-        let repr = NetlinkHeader::new(
+        let repr = NetlinkHeader::from_wire(
             40,
             RTM_GETLINK,
             NLM_F_ROOT | NLM_F_REQUEST | NLM_F_MATCH,
@@ -157,5 +173,16 @@ mod tests {
         repr.emit(&mut buf).unwrap();
         assert_eq!(buf.len(), 16);
         assert_eq!(&buf[..], &IP_LINK_SHOW_PKT[..16]);
+    }
+
+    #[test]
+    fn new_only_sets_message_metadata() {
+        let flags = NLM_F_ROOT | NLM_F_REQUEST | NLM_F_MATCH;
+        let repr = NetlinkHeader::new(flags, 1_526_271_540, 7);
+        assert_eq!(repr.length, 0);
+        assert_eq!(repr.message_type, 0);
+        assert_eq!(repr.flags, flags);
+        assert_eq!(repr.sequence_number, 1_526_271_540);
+        assert_eq!(repr.port_number, 7);
     }
 }
