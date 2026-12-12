@@ -440,7 +440,7 @@ impl Nla for ExtendedAckAttribute {
 
 impl<'a> Parseable<NlaBuffer<'a>> for ExtendedAckAttribute {
     fn parse(buf: &NlaBuffer<'a>) -> Result<Self, DecodeError> {
-        Ok(match buf.kind() {
+        Ok(match buf.kind_bare() {
             NLMSGERR_ATTR_MSG => Self::Msg(
                 parse_string(buf.value())
                     .context("invalid NLMSGERR_ATTR_MSG value")?,
@@ -1055,7 +1055,8 @@ mod extended_ack_tests {
         let mut policy_buf = Vec::new();
         policy.emit(&mut policy_buf).unwrap();
         let policy_nla = NlaBuffer::new(&policy_buf).unwrap();
-        assert_eq!(policy_nla.kind(), NLMSGERR_ATTR_POLICY);
+        assert_eq!(policy_nla.kind(), NLMSGERR_ATTR_POLICY | NLA_F_NESTED);
+        assert_eq!(policy_nla.kind_bare(), NLMSGERR_ATTR_POLICY);
         assert!(policy_nla.is_nested());
         assert_eq!(ExtendedAckAttribute::parse(&policy_nla).unwrap(), policy);
 
@@ -1074,7 +1075,11 @@ mod extended_ack_tests {
         let mut other_buf = Vec::new();
         other.emit(&mut other_buf).unwrap();
         let other_nla = NlaBuffer::new(&other_buf).unwrap();
-        assert_eq!(other_nla.kind(), 0x1234);
+        assert_eq!(
+            other_nla.kind(),
+            0x1234 | NLA_F_NESTED | NLA_F_NET_BYTEORDER
+        );
+        assert_eq!(other_nla.kind_bare(), 0x1234);
         assert!(other_nla.is_nested());
         assert!(other_nla.is_network_byteorder());
         assert_eq!(ExtendedAckAttribute::parse(&other_nla).unwrap(), other);

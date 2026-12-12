@@ -78,9 +78,10 @@ struct NlaHeader {
 /// `set_length()`, `set_nested_flag()`, `set_network_byte_order_flag()`) was
 /// removed. Build attributes with [`Nla::emit`] instead. `into_inner()` and
 /// `inner()` were also removed: use [`NlaBuffer::value`] for the payload and
-/// the header getters (`length()`, `kind()`, `is_nested()`,
-/// `is_network_byteorder()`) for the header. `check_buffer_length()` was
-/// folded into [`NlaBuffer::new`], which is now the fallible constructor.
+/// the header getters (`length()`, `kind()`, `kind_bare()`,
+/// `is_nested()`, `is_network_byteorder()`) for the header.
+/// `check_buffer_length()` was folded into [`NlaBuffer::new`], which is now the
+/// fallible constructor.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 #[non_exhaustive]
 pub struct NlaBuffer<'a> {
@@ -146,8 +147,15 @@ impl<'a> NlaBuffer<'a> {
         Ok(NlaBuffer { header, value })
     }
 
-    /// Return the `type` field, without the flag bits.
+    /// Return the raw `type` field, including flag bits.
+    ///
+    /// Use [`NlaBuffer::kind_bare`] when only the attribute type is needed.
     pub fn kind(&self) -> u16 {
+        self.header.kind
+    }
+
+    /// Return the `type` field without the flag bits.
+    pub fn kind_bare(&self) -> u16 {
         self.header.kind & NLA_TYPE_MASK
     }
 
@@ -253,18 +261,8 @@ impl Nla for DefaultNla {
 
 impl<'a> Parseable<NlaBuffer<'a>> for DefaultNla {
     fn parse(buf: &NlaBuffer<'a>) -> Result<Self, DecodeError> {
-        let mut kind = buf.kind();
-
-        if buf.is_network_byteorder() {
-            kind |= NLA_F_NET_BYTEORDER;
-        }
-
-        if buf.is_nested() {
-            kind |= NLA_F_NESTED;
-        }
-
         Ok(DefaultNla {
-            kind,
+            kind: buf.kind(),
             value: buf.value().to_vec(),
         })
     }
@@ -511,14 +509,15 @@ mod tests {
         nla.emit(&mut emitted_buffer).unwrap();
 
         let emit = NlaBuffer::new(&emitted_buffer).unwrap();
-        assert_eq!(emit.kind(), 0x0005);
+        assert_eq!(emit.kind(), kind);
+        assert_eq!(emit.kind_bare(), 0x0005);
         assert!(emit.is_nested());
         assert!(emit.is_network_byteorder());
 
         // `kind()` is the raw wire type word; `kind_bare()` removes the flags.
         assert_eq!(Nla::kind(&nla), kind);
         assert_eq!(Nla::kind_bare(&nla), 0x0005);
-        assert_eq!(Nla::kind_bare(&nla), emit.kind());
+        assert_eq!(Nla::kind_bare(&nla), emit.kind_bare());
 
         // The parse -> emit round trip must preserve both flags.
         let reparsed = DefaultNla::parse(&emit).unwrap();
