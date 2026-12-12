@@ -54,16 +54,16 @@ where
     /// determine the datagram length, and wants to avoid validating it a
     /// second time. [`deserialize`](Self::deserialize) is the byte-slice
     /// convenience wrapper.
-    pub fn parse_buffer<B>(
-        buffer: &NetlinkBuffer<&B>,
+    pub fn parse_buffer<T>(
+        buffer: &NetlinkBuffer<T>,
     ) -> Result<Self, DecodeError>
     where
-        B: AsRef<[u8]> + ?Sized,
+        T: AsRef<[u8]>,
     {
         use self::NetlinkPayload::*;
 
         let header =
-            <NetlinkHeader as Parseable<NetlinkBuffer<&B>>>::parse(buffer)
+            <NetlinkHeader as Parseable<NetlinkBuffer<T>>>::parse(buffer)
                 .context("failed parsing NetlinkHeader")?;
 
         let bytes = buffer.payload();
@@ -106,12 +106,12 @@ where
     }
 }
 
-impl<B, I> Parseable<NetlinkBuffer<&B>> for NetlinkMessage<I>
+impl<T, I> Parseable<NetlinkBuffer<T>> for NetlinkMessage<I>
 where
-    B: AsRef<[u8]> + ?Sized,
+    T: AsRef<[u8]>,
     I: NetlinkDeserializable,
 {
-    fn parse(buf: &NetlinkBuffer<&B>) -> Result<Self, DecodeError> {
+    fn parse(buf: &NetlinkBuffer<T>) -> Result<Self, DecodeError> {
         Self::parse_buffer(buf)
     }
 }
@@ -339,6 +339,27 @@ mod tests {
         want.header.message_type = NLMSG_DONE;
         want.header.flags = NLM_F_ACK_TLVS;
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn parse_buffer_accepts_owned_netlink_buffer() {
+        let sequence_number = 42;
+        let msg = NetlinkMessage::<FakeNetlinkInnerMessage>::new(
+            NetlinkHeader {
+                sequence_number,
+                ..Default::default()
+            },
+            NetlinkPayload::Noop,
+        );
+        let bytes = emit(&msg);
+        let buffer = NetlinkBuffer::new(bytes.clone()).unwrap();
+
+        let got =
+            NetlinkMessage::<FakeNetlinkInnerMessage>::parse_buffer(&buffer)
+                .unwrap();
+        assert_eq!(got.header.length, bytes.len() as u32);
+        assert_eq!(got.header.sequence_number, sequence_number);
+        assert_eq!(got.payload, NetlinkPayload::Noop);
     }
 
     #[test]
