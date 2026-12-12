@@ -130,17 +130,22 @@ pub trait Nla {
     /// restore `out` themselves.
     fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError>;
 
-    /// Return the bare attribute type, without flag bits.
+    /// Return the raw attribute type word, including flag bits.
     ///
-    /// Implementations should always keep this value bare: do not include
-    /// [`NLA_F_NESTED`] or [`NLA_F_NET_BYTEORDER`]. Override
-    /// [`Nla::is_nested`] and [`Nla::is_network_byteorder`] instead to report
-    /// those flags. [`Nla::emit`] adds them to the emitted type field.
-    ///
-    /// For compatibility, the default flag methods still derive their results
-    /// from flag bits returned here. New implementations should override the
-    /// flag methods rather than relying on that behavior.
+    /// Implementations should include [`NLA_F_NESTED`] and/or
+    /// [`NLA_F_NET_BYTEORDER`] when those flags apply. The default
+    /// [`Nla::is_nested`] and [`Nla::is_network_byteorder`] methods derive
+    /// their results from these bits. Use [`Nla::kind_bare`] when only the
+    /// attribute type is needed.
     fn kind(&self) -> u16;
+
+    /// Return the attribute type without flag bits.
+    ///
+    /// This is equivalent to masking [`Nla::kind`] with [`NLA_TYPE_MASK`].
+    #[inline]
+    fn kind_bare(&self) -> u16 {
+        self.kind() & NLA_TYPE_MASK
+    }
 
     /// Append this attribute, including its header and padding, to `out`.
     ///
@@ -169,7 +174,7 @@ pub trait Nla {
                 })?;
             let total_len = nla_total_size(value_len).map_err(|_| {
                 EncodeError::nla_value_too_long(
-                    self.kind(),
+                    self.kind_bare(),
                     value_len,
                     NLA_MAX_VALUE_LEN,
                 )
@@ -183,8 +188,7 @@ pub trait Nla {
             // bounds `value_len` to `NLA_MAX_VALUE_LEN`, so this addition and
             // the `u16` cast below cannot overflow.
             let nla_len = NLA_HEADER_SIZE + value_len;
-            let kind = self.kind();
-            let mut attr_type = kind & NLA_TYPE_MASK;
+            let mut attr_type = self.kind_bare();
             if self.is_network_byteorder() {
                 attr_type |= NLA_F_NET_BYTEORDER;
             }
@@ -201,9 +205,9 @@ pub trait Nla {
 
     /// Return whether this attribute should have [`NLA_F_NESTED`] set.
     ///
-    /// The default implementation derives the flag from [`Nla::kind`] for
-    /// compatibility. Implementations should keep [`Nla::kind`] bare and
-    /// override this method when the flag applies.
+    /// The default implementation derives the flag from [`Nla::kind`].
+    /// Implementations may override this method when they track the flag
+    /// separately from the raw type word.
     #[inline]
     fn is_nested(&self) -> bool {
         (self.kind() & NLA_F_NESTED) != 0
@@ -211,9 +215,9 @@ pub trait Nla {
 
     /// Return whether this attribute should have [`NLA_F_NET_BYTEORDER`] set.
     ///
-    /// The default implementation derives the flag from [`Nla::kind`] for
-    /// compatibility. Implementations should keep [`Nla::kind`] bare and
-    /// override this method when the flag applies.
+    /// The default implementation derives the flag from [`Nla::kind`].
+    /// Implementations may override this method when they track the flag
+    /// separately from the raw type word.
     #[inline]
     fn is_network_byteorder(&self) -> bool {
         (self.kind() & NLA_F_NET_BYTEORDER) != 0
