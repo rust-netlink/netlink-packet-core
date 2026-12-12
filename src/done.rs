@@ -2,7 +2,8 @@
 
 use crate::{
     append_i32, parse_i32, DecodeError, DecodeErrorKind, Emitable, EncodeError,
-    ErrorContext, ExtendedAckAttribute, Field, Parseable, Rest,
+    EncodeErrorKind, ErrorContext, ExtendedAckAttribute, Field, Parseable,
+    Rest,
 };
 
 const CODE: Field = 0..4;
@@ -21,8 +22,11 @@ impl<T: AsRef<[u8]>> DoneBuffer<T> {
         self.buffer
     }
 
-    /// Check that the buffer is large enough to contain a `Done` header and
-    /// create a `DoneBuffer` from it.
+    /// Create a `DoneBuffer` from an empty buffer or one large enough to
+    /// contain a `Done` header.
+    ///
+    /// An empty buffer represents the zero-sized `NLMSG_DONE` message some
+    /// kernel subsystems send.
     pub fn new(buffer: T) -> Result<Self, DecodeError> {
         let packet = DoneBuffer { buffer };
         packet
@@ -33,12 +37,12 @@ impl<T: AsRef<[u8]>> DoneBuffer<T> {
 
     fn check_buffer_length(&self) -> Result<(), DecodeError> {
         let len = self.buffer.as_ref().len();
-        if len < DONE_HEADER_LEN {
+        if len != 0 && len < DONE_HEADER_LEN {
             Err(DecodeError::new(
                 DecodeErrorKind::BufferTooSmall,
                 format!(
-                    "invalid DoneBuffer: length is {len} but DoneBuffer are \
-                     at least {DONE_HEADER_LEN} bytes"
+                    "invalid DoneBuffer: length is {len} but DoneBuffer must \
+                     be empty or at least {DONE_HEADER_LEN} bytes"
                 ),
             ))
         } else {
@@ -46,10 +50,16 @@ impl<T: AsRef<[u8]>> DoneBuffer<T> {
         }
     }
 
-    /// Return the error code
+    /// Return the error code.
+    ///
+    /// A zero-sized `Done` message has no code and returns `0`.
     pub fn code(&self) -> i32 {
         let data = self.buffer.as_ref();
-        parse_i32(&data[CODE]).unwrap()
+        if data.is_empty() {
+            0
+        } else {
+            parse_i32(&data[CODE]).unwrap()
+        }
     }
 }
 
@@ -61,15 +71,29 @@ impl<'a, T: AsRef<[u8]> + ?Sized> DoneBuffer<&'a T> {
     /// [`DoneMessage::extended_ack_message`] to get the kernel message.
     pub fn extended_ack(&self) -> &'a [u8] {
         let data = self.buffer.as_ref();
-        &data[EXTENDED_ACK]
+        if data.len() < DONE_HEADER_LEN {
+            &[]
+        } else {
+            &data[EXTENDED_ACK]
+        }
     }
 }
 
 impl<T: AsRef<[u8]> + AsMut<[u8]>> DoneBuffer<T> {
-    /// set the error code field
-    pub fn set_code(&mut self, value: i32) {
+    /// Set the error code field.
+    ///
+    /// Returns an error for a zero-sized `Done` message, which has no code
+    /// field.
+    pub fn set_code(&mut self, value: i32) -> Result<(), EncodeError> {
         let data = self.buffer.as_mut();
+        if data.len() < DONE_HEADER_LEN {
+            return Err(EncodeError::new(
+                EncodeErrorKind::InvalidValue,
+                "cannot set the code on a zero-sized Done message",
+            ));
+        }
         data[CODE].copy_from_slice(&value.to_ne_bytes());
+        Ok(())
     }
 }
 
@@ -134,6 +158,23 @@ mod tests {
     fn new_reports_decode_error_kind() {
         let err = DoneBuffer::new(vec![0; DONE_HEADER_LEN - 1]).unwrap_err();
         assert_eq!(err.kind(), crate::DecodeErrorKind::BufferTooSmall);
+    }
+
+    #[test]
+    fn empty_buffer_is_zero_sized_done() {
+        let buf = DoneBuffer::new(&[]).unwrap();
+        assert_eq!(buf.code(), 0);
+        assert_eq!(buf.extended_ack(), &[]);
+        assert_eq!(DoneMessage::parse(&buf).unwrap(), DoneMessage::default());
+
+        let mut empty = [];
+        let mut buf = DoneBuffer::new(&mut empty[..]).unwrap();
+        assert!(buf.set_code(-22).is_err());
+
+        let mut bytes = [0u8; DONE_HEADER_LEN];
+        let mut buf = DoneBuffer::new(&mut bytes[..]).unwrap();
+        buf.set_code(-22).unwrap();
+        assert_eq!(buf.code(), -22);
     }
 
     #[test]
