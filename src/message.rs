@@ -70,7 +70,7 @@ where
         let bytes = buffer.payload();
         let payload = match header.message_type {
             NLMSG_ERROR => {
-                let msg = ErrorBuffer::new_with_flags(&bytes, header.flags)
+                let msg = ErrorBuffer::new(&bytes, header.flags)
                     .and_then(|buf| ErrorMessage::parse(&buf))
                     .context("failed parsing NLMSG_ERROR")?;
                 Error(msg)
@@ -646,7 +646,8 @@ mod tests {
         let buf = emit(&want);
         assert_eq!(buf.len(), NETLINK_HEADER_LEN + emit(&error_msg).len());
 
-        let error_buf = ErrorBuffer::new(&buf[NETLINK_HEADER_LEN..]).unwrap();
+        let error_buf =
+            ErrorBuffer::new(&buf[NETLINK_HEADER_LEN..], 0).unwrap();
         assert_eq!(error_buf.code(), error_msg.code);
 
         let got =
