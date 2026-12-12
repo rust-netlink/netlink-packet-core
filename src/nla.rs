@@ -200,17 +200,13 @@ impl<'a> NlaBuffer<'a> {
     /// parsing state shared across children: `f` may capture mutable state.
     /// For plain lists, implement [`Parseable`] for the element type and use
     /// `Vec<T>` directly.
-    pub fn parse_nlas_with<T, F>(&self, mut f: F) -> Result<Vec<T>, DecodeError>
+    ///
+    /// This is a convenience wrapper around [`NlasIterator::parse_with`].
+    pub fn parse_nlas_with<T, F>(&self, f: F) -> Result<Vec<T>, DecodeError>
     where
         F: FnMut(NlaBuffer<'a>) -> Result<Option<T>, DecodeError>,
     {
-        let mut out = Vec::new();
-        for nla in self.nlas()? {
-            if let Some(item) = f(nla)? {
-                out.push(item);
-            }
-        }
-        Ok(out)
+        self.nlas()?.parse_with(f)
     }
 }
 
@@ -343,6 +339,30 @@ impl<'a> NlasIterator<'a> {
             position: 0,
             buffer,
         })
+    }
+
+    /// Parse each attribute with `f`, skipping attributes for which `f`
+    /// returns `Ok(None)`.
+    ///
+    /// This is the raw-byte counterpart of
+    /// [`NlaBuffer::parse_nlas_with`]. It is useful for message bodies and
+    /// nested values that are not already wrapped in a [`NlaBuffer`]. Use
+    /// this for filtering, per-kind dispatch, or parsing state shared across
+    /// attributes: `f` may capture mutable state.
+    ///
+    /// The attribute list was validated by [`NlasIterator::new`], so this
+    /// only propagates errors returned by `f`.
+    pub fn parse_with<T, F>(self, mut f: F) -> Result<Vec<T>, DecodeError>
+    where
+        F: FnMut(NlaBuffer<'a>) -> Result<Option<T>, DecodeError>,
+    {
+        let mut out = Vec::new();
+        for nla in self {
+            if let Some(item) = f(nla)? {
+                out.push(item);
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -631,6 +651,30 @@ mod tests {
         let mut seen = 0;
         let parsed: Vec<DefaultNla> = nla
             .parse_nlas_with(|child| {
+                seen += 1;
+                if child.kind() == 1 {
+                    Ok(Some(DefaultNla::parse(&child)?))
+                } else {
+                    Ok(None)
+                }
+            })
+            .unwrap();
+
+        assert_eq!(seen, 2);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].value(), &[0xaa]);
+    }
+
+    #[test]
+    fn nlas_iterator_parse_with_filters_and_shares_state() {
+        let mut value = Vec::new();
+        DefaultNla::new(1, vec![0xaa]).emit(&mut value).unwrap();
+        DefaultNla::new(2, vec![0xbb]).emit(&mut value).unwrap();
+
+        let mut seen = 0;
+        let parsed: Vec<DefaultNla> = NlasIterator::new(&value)
+            .unwrap()
+            .parse_with(|child| {
                 seen += 1;
                 if child.kind() == 1 {
                     Ok(Some(DefaultNla::parse(&child)?))
