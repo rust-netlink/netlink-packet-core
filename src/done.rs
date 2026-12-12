@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    append_bytes, append_i32, error::NLMSGERR_ATTR_MSG, parse_i32, DecodeError,
-    DecodeErrorKind, Emitable, EncodeError, ErrorContext, Field, NlasIterator,
-    Parseable, Rest,
+    append_i32, parse_i32, DecodeError, DecodeErrorKind, Emitable, EncodeError,
+    ErrorContext, ExtendedAckAttribute, Field, Parseable, Rest,
 };
 
 const CODE: Field = 0..4;
@@ -78,44 +77,41 @@ impl<T: AsRef<[u8]> + AsMut<[u8]>> DoneBuffer<T> {
 #[non_exhaustive]
 pub struct DoneMessage {
     pub code: i32,
-    /// Raw extended ACK attributes appended after [`Self::code`].
+    /// Extended ACK attributes appended after [`Self::code`].
     ///
     /// The kernel only appends attributes when the `NETLINK_EXT_ACK` socket
     /// option is enabled.
-    pub extended_ack: Vec<u8>,
+    pub extended_ack: Vec<ExtendedAckAttribute>,
 }
 
 impl DoneMessage {
     /// Return the human readable message from the extended ACK attributes, if
     /// the kernel provided one.
     pub fn extended_ack_message(&self) -> Option<&str> {
-        for attribute in NlasIterator::new(&self.extended_ack).ok()? {
-            if attribute.kind() == NLMSGERR_ATTR_MSG {
-                let value = attribute.value();
-                let end = value
-                    .iter()
-                    .position(|byte| *byte == 0)
-                    .unwrap_or(value.len());
-                return std::str::from_utf8(&value[..end]).ok();
-            }
-        }
-        None
+        self.extended_ack
+            .iter()
+            .find_map(|attribute| match attribute {
+                ExtendedAckAttribute::Msg(msg) => Some(msg.as_str()),
+                _ => None,
+            })
     }
 }
 
 impl Emitable for DoneMessage {
     fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
         append_i32(out, self.code);
-        append_bytes(out, &self.extended_ack);
-        Ok(())
+        self.extended_ack.emit(out)
     }
 }
 
 impl<T: AsRef<[u8]>> Parseable<DoneBuffer<&T>> for DoneMessage {
     fn parse(buf: &DoneBuffer<&T>) -> Result<DoneMessage, DecodeError> {
+        let extended_ack =
+            Vec::<ExtendedAckAttribute>::parse(buf.extended_ack())
+                .context("failed to parse NLMSG_DONE extended ACK")?;
         Ok(DoneMessage {
             code: buf.code(),
-            extended_ack: buf.extended_ack().to_vec(),
+            extended_ack,
         })
     }
 }
@@ -138,16 +134,22 @@ mod tests {
     fn serialize_and_parse() {
         let expected = DoneMessage {
             code: 5,
-            extended_ack: vec![1, 2, 3],
+            extended_ack: vec![
+                ExtendedAckAttribute::Cookie(vec![1, 2, 3]),
+                ExtendedAckAttribute::MissingType(7),
+            ],
         };
+
+        let mut extended_ack = Vec::new();
+        expected.extended_ack.emit(&mut extended_ack).unwrap();
 
         let mut buf = Vec::new();
         expected.emit(&mut buf).unwrap();
-        assert_eq!(buf.len(), size_of::<i32>() + expected.extended_ack.len());
+        assert_eq!(buf.len(), size_of::<i32>() + extended_ack.len());
 
         let done_buf = DoneBuffer::new(&buf).unwrap();
         assert_eq!(done_buf.code(), expected.code);
-        assert_eq!(done_buf.extended_ack(), &expected.extended_ack);
+        assert_eq!(done_buf.extended_ack(), extended_ack.as_slice());
 
         let got = DoneMessage::parse(&done_buf).unwrap();
         assert_eq!(got, expected);
@@ -176,7 +178,12 @@ mod tests {
 
         let msg = DoneMessage::parse(&buf).unwrap();
         assert_eq!(msg.code, -22);
-        assert_eq!(msg.extended_ack, PAYLOAD[4..].to_vec());
+        assert_eq!(
+            msg.extended_ack,
+            vec![ExtendedAckAttribute::Msg(
+                "Filter by device index not supported for link dumps".into()
+            )]
+        );
         assert_eq!(
             msg.extended_ack_message(),
             Some("Filter by device index not supported for link dumps")
