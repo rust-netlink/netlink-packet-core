@@ -12,6 +12,7 @@ use crate::{
 const CODE: Field = 0..4;
 const PAYLOAD: Rest = 4..;
 const ERROR_HEADER_LEN: usize = PAYLOAD.start;
+const NLMSG_ALIGNTO: usize = 4;
 
 /// Error message string.
 pub(crate) const NLMSGERR_ATTR_MSG: u16 = 1;
@@ -653,6 +654,18 @@ impl Emitable for ErrorMessage {
     fn emit_value(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
         append_i32(out, self.code);
         append_bytes(out, &self.original_request);
+        if !self.extended_ack.is_empty() {
+            let padding = (NLMSG_ALIGNTO
+                - self.original_request.len() % NLMSG_ALIGNTO)
+                % NLMSG_ALIGNTO;
+            if padding != 0 {
+                let end = out.len().checked_add(padding).ok_or_else(|| {
+                    EncodeError::length_overflow("extended ACK request padding")
+                })?;
+                // Extended ACK attributes start at an NLMSG_ALIGN boundary.
+                out.resize(end, 0);
+            }
+        }
         self.extended_ack.emit(out)
     }
 }
@@ -994,5 +1007,33 @@ mod extended_ack_tests {
         let mut emitted = Vec::new();
         msg.emit(&mut emitted).unwrap();
         assert_eq!(emitted, payload);
+    }
+
+    #[test]
+    fn emit_aligns_original_request_before_extended_ack() {
+        for payload_len in 0..=7 {
+            let request = embedded_request(&vec![0xaa; payload_len]);
+            let msg = ErrorMessage {
+                code: -22,
+                original_request: request.clone(),
+                extended_ack: vec![ExtendedAckAttribute::Msg("oops".into())],
+            };
+
+            let mut emitted = Vec::new();
+            msg.emit(&mut emitted).unwrap();
+            let parsed = parse(&emitted, NLM_F_ACK_TLVS).unwrap();
+
+            let padding = (4 - request.len() % 4) % 4;
+            let mut expected_request = request;
+            expected_request.resize(expected_request.len() + padding, 0);
+            assert_eq!(
+                parsed.original_request, expected_request,
+                "payload length {payload_len}"
+            );
+            assert_eq!(
+                parsed.extended_ack, msg.extended_ack,
+                "payload length {payload_len}"
+            );
+        }
     }
 }
