@@ -147,10 +147,16 @@ impl From<u8> for IpProtocol {
     }
 }
 
-impl From<IpProtocol> for u8 {
-    fn from(p: IpProtocol) -> u8 {
-        let v: i32 = p.into();
-        v as u8
+/// Convert to an 8-bit on-wire protocol number without truncating.
+///
+/// Linux-specific values such as [`IpProtocol::Mptcp`] and
+/// [`IpProtocol::Other`] values outside `0..=255` cannot be represented on
+/// the wire and return an error.
+impl TryFrom<IpProtocol> for u8 {
+    type Error = std::num::TryFromIntError;
+
+    fn try_from(p: IpProtocol) -> Result<Self, Self::Error> {
+        u8::try_from(i32::from(p))
     }
 }
 
@@ -166,8 +172,15 @@ mod tests {
     #[test]
     fn u8_protocols_round_trip() {
         for value in u8::MIN..=u8::MAX {
-            assert_eq!(u8::from(IpProtocol::from(value)), value);
+            assert_eq!(u8::try_from(IpProtocol::from(value)), Ok(value));
         }
+    }
+
+    #[test]
+    fn u8_conversion_rejects_truncation() {
+        assert!(u8::try_from(IpProtocol::Mptcp).is_err());
+        assert!(u8::try_from(IpProtocol::Other(-1)).is_err());
+        assert!(u8::try_from(IpProtocol::Other(256)).is_err());
     }
 
     #[test]
