@@ -137,7 +137,7 @@ pub trait Nla {
                 start.checked_add(NLA_HEADER_SIZE).ok_or_else(|| {
                     EncodeError::length_overflow("netlink attribute")
                 })?;
-            out.append_zeroed(NLA_HEADER_SIZE);
+            out.append_zeroed(NLA_HEADER_SIZE)?;
 
             self.emit_value(out)?;
 
@@ -160,7 +160,7 @@ pub trait Nla {
                 EncodeError::length_overflow("netlink attribute")
             })?;
             if out.len() < end {
-                out.append_zeroed(end - out.len());
+                out.append_zeroed(end - out.len())?;
             }
 
             // NOTE: `nla_total_size(value_len)` returned `Ok` above, which

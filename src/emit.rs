@@ -134,9 +134,22 @@ impl<'a> EmitWriter<'a> {
     }
 
     /// Append `len` zero bytes.
+    ///
+    /// Returns [`EncodeError`] if the resulting length overflows or the
+    /// allocation cannot be reserved.
     #[inline]
-    pub fn append_zeroed(&mut self, len: usize) {
-        self.out.resize(self.out.len() + len, 0);
+    pub fn append_zeroed(&mut self, len: usize) -> Result<(), EncodeError> {
+        let new_len =
+            self.out.len().checked_add(len).ok_or_else(|| {
+                EncodeError::length_overflow("zeroed emission")
+            })?;
+        self.out.try_reserve(len).map_err(|_| {
+            EncodeError::too_large(format!(
+                "cannot reserve {len} zero bytes for emission"
+            ))
+        })?;
+        self.out.resize(new_len, 0);
+        Ok(())
     }
 
     /// Overwrite bytes in the current transaction frame.
@@ -282,5 +295,17 @@ mod tests {
         let mut writer = EmitWriter::new(&mut out);
         let error = writer.patch(0, &[0xbb]).unwrap_err();
         assert_eq!(error.kind(), EncodeErrorKind::Bug);
+    }
+
+    #[test]
+    fn append_zeroed_is_checked() {
+        let mut out = vec![0xaa];
+        let mut writer = EmitWriter::new(&mut out);
+        writer.append_zeroed(3).unwrap();
+        assert_eq!(writer.as_slice(), &[0xaa, 0, 0, 0]);
+
+        let error = writer.append_zeroed(usize::MAX).unwrap_err();
+        assert_eq!(error.kind(), EncodeErrorKind::TooLarge);
+        assert_eq!(writer.as_slice(), &[0xaa, 0, 0, 0]);
     }
 }

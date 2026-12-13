@@ -144,7 +144,7 @@ where
         let header_end = start
             .checked_add(NETLINK_HEADER_LEN)
             .ok_or_else(|| EncodeError::length_overflow("netlink message"))?;
-        out.append_zeroed(header_end - start);
+        out.append_zeroed(header_end - start)?;
 
         match &self.payload {
             Noop => {}
