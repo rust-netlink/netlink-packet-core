@@ -523,11 +523,9 @@ impl<T: AsRef<[u8]>> ErrorBuffer<T> {
         let data = self.buffer.as_ref();
         parse_i32(&data[CODE]).unwrap()
     }
-}
 
-impl<'a, T: AsRef<[u8]> + ?Sized> ErrorBuffer<&'a T> {
     /// Return a pointer to the payload.
-    pub fn payload(&self) -> &'a [u8] {
+    pub fn payload(&self) -> &[u8] {
         let data = self.buffer.as_ref();
         &data[PAYLOAD]
     }
@@ -543,18 +541,18 @@ impl<'a, T: AsRef<[u8]> + ?Sized> ErrorBuffer<&'a T> {
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) nor
     /// [`NLM_F_CAPPED`](crate::NLM_F_CAPPED) set, this is the whole payload
     /// after the error code, which keeps the historical behavior.
-    pub fn original_request(&self) -> Result<&'a [u8], DecodeError> {
+    pub fn original_request(&self) -> Result<&[u8], DecodeError> {
         Ok(self.split()?.0)
     }
 
     /// Return the extended ACK attribute bytes, or an empty slice when the
     /// enclosing message has no [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS)
     /// flag.
-    pub fn extended_ack(&self) -> Result<&'a [u8], DecodeError> {
+    pub fn extended_ack(&self) -> Result<&[u8], DecodeError> {
         Ok(self.split()?.1)
     }
 
-    fn split(&self) -> Result<(&'a [u8], &'a [u8]), DecodeError> {
+    fn split(&self) -> Result<(&[u8], &[u8]), DecodeError> {
         split_error_payload(self.payload(), self.flags)
     }
 }
@@ -629,15 +627,13 @@ fn split_error_payload(
     Ok((&payload[..original_len], &payload[aligned_len..]))
 }
 
-impl<T: AsRef<[u8]> + AsMut<[u8]> + ?Sized> ErrorBuffer<&mut T> {
+impl<T: AsRef<[u8]> + AsMut<[u8]>> ErrorBuffer<T> {
     /// Return a mutable pointer to the payload.
     pub fn payload_mut(&mut self) -> &mut [u8] {
         let data = self.buffer.as_mut();
         &mut data[PAYLOAD]
     }
-}
 
-impl<T: AsRef<[u8]> + AsMut<[u8]>> ErrorBuffer<T> {
     /// set the error code field
     pub fn set_code(&mut self, value: i32) {
         let data = self.buffer.as_mut();
@@ -939,6 +935,22 @@ mod tests {
         let buf = ErrorBuffer::new(0i32.to_ne_bytes().to_vec(), 0).unwrap();
         let msg = ErrorMessage::parse(&buf).unwrap();
         assert_eq!(msg, ErrorMessage::default());
+    }
+
+    #[test]
+    fn owned_error_buffer_accessors() {
+        let mut bytes = Vec::new();
+        append_i32(&mut bytes, -22);
+        bytes.extend_from_slice(&[1, 2, 3]);
+
+        let mut buf = ErrorBuffer::new(bytes, 0).unwrap();
+        assert_eq!(buf.code(), -22);
+        assert_eq!(buf.payload(), &[1, 2, 3]);
+        assert_eq!(buf.original_request().unwrap(), &[1, 2, 3]);
+        assert_eq!(buf.extended_ack().unwrap(), &[]);
+
+        buf.payload_mut()[0] = 9;
+        assert_eq!(buf.payload(), &[9, 2, 3]);
     }
 
     #[test]
