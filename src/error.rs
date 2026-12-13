@@ -646,6 +646,11 @@ impl<T: AsRef<[u8]> + AsMut<[u8]>> ErrorBuffer<T> {
 /// Per [RFC 3549 section 2.3.2.2], this message carries the return code for a
 /// request which will indicate either success (an ACK) or failure (a NACK).
 ///
+/// The fields are intentionally public mutable data so callers can inspect
+/// and adjust a parsed message. Emission validates combinations that must be
+/// consistent on the wire, such as an extended ACK needing a valid embedded
+/// original request when the attributes are non-empty.
+///
 /// [RFC 3549 section 2.3.2.2]: https://datatracker.ietf.org/doc/html/rfc3549#section-2.3.2.2
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -668,6 +673,10 @@ pub struct ErrorMessage {
     /// just its header when the enclosing message is capped; otherwise
     /// emission fails.
     ///
+    /// This field is public so callers can inspect or replace the echoed
+    /// request. Emission validates it when extended ACK attributes are
+    /// present.
+    ///
     /// When the enclosing message has neither
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) nor
     /// [`NLM_F_CAPPED`](crate::NLM_F_CAPPED) set, this contains all the bytes
@@ -679,6 +688,10 @@ pub struct ErrorMessage {
     /// When this message is emitted in a [`NetlinkMessage`], a non-empty
     /// `extended_ack` causes [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) to be
     /// set in the emitted header.
+    ///
+    /// This field is public so callers can inspect or adjust the attributes.
+    /// When it is non-empty, [`Self::original_request`] must satisfy the
+    /// validation described above; emission rejects it otherwise.
     ///
     /// [`NetlinkMessage`]: crate::NetlinkMessage
     pub extended_ack: Vec<ExtendedAckAttribute>,
