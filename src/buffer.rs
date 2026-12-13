@@ -13,7 +13,7 @@ const PORT_NUMBER: Field = 12..16;
 const PAYLOAD: Rest = 16..;
 
 /// Length of a Netlink packet header
-pub const NETLINK_HEADER_LEN: usize = PAYLOAD.start;
+pub(crate) const NETLINK_HEADER_LEN: usize = PAYLOAD.start;
 
 // Prevent some doctest snippers to be formatted, since we cannot add
 // the attribute directly in the doctest
