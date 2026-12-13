@@ -502,7 +502,7 @@ mod tests {
 
         match &got.payload {
             NetlinkPayload::Done(done) => {
-                assert_eq!(done.code, -22);
+                assert_eq!(done.code, Some(-22));
                 assert_eq!(
                     done.extended_ack_message(),
                     Some("Filter by device index not supported for link dumps")
