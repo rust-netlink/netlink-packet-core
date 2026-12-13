@@ -534,10 +534,10 @@ impl<'a, T: AsRef<[u8]> + ?Sized> ErrorBuffer<&'a T> {
 
     /// Return the echoed original request bytes.
     ///
-    /// When the enclosing message has [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS)
-    /// set, the returned slice includes the `NLMSG_ALIGN` padding between the
-    /// echoed request and the extended ACK attributes. The embedded netlink
-    /// header contains the unpadded request length.
+    /// The returned request is not padded to `NLMSG_ALIGN`; padding is only
+    /// present on the wire. When the enclosing message has
+    /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) set, the extended ACK
+    /// attributes start after that padding.
     ///
     /// When the enclosing message has neither
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) nor
@@ -555,56 +555,78 @@ impl<'a, T: AsRef<[u8]> + ?Sized> ErrorBuffer<&'a T> {
     }
 
     fn split(&self) -> Result<(&'a [u8], &'a [u8]), DecodeError> {
-        let payload = self.payload();
+        split_error_payload(self.payload(), self.flags)
+    }
+}
 
-        if self.flags & NLM_F_ACK_TLVS == 0 {
-            return Ok((payload, &[]));
-        }
+fn split_error_payload(
+    payload: &[u8],
+    flags: u16,
+) -> Result<(&[u8], &[u8]), DecodeError> {
+    if flags & NLM_F_ACK_TLVS == 0 {
+        return Ok((payload, &[]));
+    }
 
-        if payload.len() < NETLINK_HEADER_LEN {
-            return Err(DecodeError::new(
-                DecodeErrorKind::BufferTooSmall,
-                format!(
-                    "extended ACK attributes require an embedded netlink \
-                     header of {NETLINK_HEADER_LEN} bytes, but only {} bytes \
-                     are present",
-                    payload.len()
-                ),
-            ));
-        }
+    if payload.len() < NETLINK_HEADER_LEN {
+        return Err(DecodeError::new(
+            DecodeErrorKind::BufferTooSmall,
+            format!(
+                "extended ACK attributes require an embedded netlink header \
+                 of {NETLINK_HEADER_LEN} bytes, but only {} bytes are present",
+                payload.len()
+            ),
+        ));
+    }
 
-        let original_len = if self.flags & NLM_F_CAPPED != 0 {
-            NETLINK_HEADER_LEN
-        } else {
-            let len = parse_u32(&payload[..4])
-                .context("invalid embedded netlink header length")?
-                as usize;
-            if len < NETLINK_HEADER_LEN {
-                return Err(DecodeError::new(
-                    DecodeErrorKind::InvalidLength,
-                    format!(
-                        "embedded netlink message length is {len}, but it \
-                         must be at least {NETLINK_HEADER_LEN} bytes"
-                    ),
-                ));
-            }
-            // The kernel appends the echoed request padded to NLMSG_ALIGN.
-            len.checked_add(3).map_or(len, |len| len & !3)
-        };
-
-        if original_len > payload.len() {
+    let original_len = if flags & NLM_F_CAPPED != 0 {
+        NETLINK_HEADER_LEN
+    } else {
+        let len = parse_u32(&payload[..4])
+            .context("invalid embedded netlink header length")?
+            as usize;
+        if len < NETLINK_HEADER_LEN {
             return Err(DecodeError::new(
                 DecodeErrorKind::InvalidLength,
                 format!(
-                    "embedded netlink message is {original_len} bytes, but \
-                     only {} bytes follow the error code",
-                    payload.len()
+                    "embedded netlink message length is {len}, but it must be \
+                     at least {NETLINK_HEADER_LEN} bytes"
                 ),
             ));
         }
+        len
+    };
 
-        Ok((&payload[..original_len], &payload[original_len..]))
+    if original_len > payload.len() {
+        return Err(DecodeError::new(
+            DecodeErrorKind::InvalidLength,
+            format!(
+                "embedded netlink message is {original_len} bytes, but only \
+                 {} bytes follow the error code",
+                payload.len()
+            ),
+        ));
     }
+
+    // The kernel pads the echoed request to NLMSG_ALIGN before the extended
+    // ACK attributes. Keep that padding out of the request exposed in the
+    // in-memory message.
+    let aligned_len = original_len
+        .checked_add(3)
+        .map_or(original_len, |len| len & !3);
+    if aligned_len > payload.len() {
+        if original_len == payload.len() {
+            return Ok((payload, &[]));
+        }
+        return Err(DecodeError::new(
+            DecodeErrorKind::InvalidLength,
+            format!(
+                "embedded netlink message is {original_len} bytes, but its \
+                 NLMSG_ALIGN padding is truncated"
+            ),
+        ));
+    }
+
+    Ok((&payload[..original_len], &payload[aligned_len..]))
 }
 
 impl<T: AsRef<[u8]> + AsMut<[u8]> + ?Sized> ErrorBuffer<&mut T> {
@@ -644,12 +666,11 @@ pub struct ErrorMessage {
     pub code: i32,
     /// The echoed original request, without the extended ACK attributes.
     ///
-    /// When the enclosing message has [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS)
-    /// set, this includes the `NLMSG_ALIGN` padding between the echoed request
-    /// and the extended ACK attributes. The embedded netlink header contains
-    /// the unpadded request length. If [`Self::extended_ack`] is non-empty,
-    /// this must contain a valid embedded netlink message, or just its header
-    /// when the enclosing message is capped; otherwise emission fails.
+    /// This is the exact echoed request without the `NLMSG_ALIGN` padding used
+    /// before extended ACK attributes on the wire. If [`Self::extended_ack`]
+    /// is non-empty, this must contain a valid embedded netlink message, or
+    /// just its header when the enclosing message is capped; otherwise
+    /// emission fails.
     ///
     /// When the enclosing message has neither
     /// [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) nor
@@ -695,9 +716,11 @@ impl Emitable for ErrorMessage {
     }
 }
 
-impl<T: AsRef<[u8]>> Parseable<ErrorBuffer<&T>> for ErrorMessage {
-    fn parse(buf: &ErrorBuffer<&T>) -> Result<ErrorMessage, DecodeError> {
-        let (original_request, extended_ack) = buf.split()?;
+impl<T: AsRef<[u8]>> Parseable<ErrorBuffer<T>> for ErrorMessage {
+    fn parse(buf: &ErrorBuffer<T>) -> Result<ErrorMessage, DecodeError> {
+        let data = buf.buffer.as_ref();
+        let (original_request, extended_ack) =
+            split_error_payload(&data[PAYLOAD], buf.flags)?;
         let extended_ack = NlasIterator::new(extended_ack)?
             .map(|nla| ExtendedAckAttribute::parse(&nla))
             .collect::<Result<Vec<_>, _>>()
@@ -715,8 +738,9 @@ impl ErrorMessage {
     /// ACK attributes.
     ///
     /// When `extended_ack` is non-empty, `original_request` must contain a
-    /// valid embedded netlink message, or just its header for a capped
-    /// message. Emission returns an [`EncodeError`] otherwise.
+    /// valid embedded netlink message without alignment padding, or just its
+    /// header for a capped message. Emission returns an [`EncodeError`]
+    /// otherwise.
     pub fn new(
         code: i32,
         original_request: Vec<u8>,
@@ -774,17 +798,13 @@ impl ErrorMessage {
                 ));
             }
         } else {
-            let aligned_len = embedded_len.saturating_add(NLMSG_ALIGNTO - 1)
-                & !(NLMSG_ALIGNTO - 1);
-            if original_request_len != embedded_len
-                && original_request_len != aligned_len
-            {
+            if original_request_len != embedded_len {
                 return Err(EncodeError::new(
                     EncodeErrorKind::InvalidValue,
                     format!(
                         "original_request is {original_request_len} bytes, \
                          but the embedded netlink message is {embedded_len} \
-                         bytes (aligned length {aligned_len})"
+                         bytes"
                     ),
                 ));
             }
@@ -915,6 +935,13 @@ mod tests {
     }
 
     #[test]
+    fn parse_owned_error_buffer() {
+        let buf = ErrorBuffer::new(0i32.to_ne_bytes().to_vec(), 0).unwrap();
+        let msg = ErrorMessage::parse(&buf).unwrap();
+        assert_eq!(msg, ErrorMessage::default());
+    }
+
+    #[test]
     fn parse_nack() {
         let error_code: i32 = -1234;
         let mut bytes = vec![0, 0, 0, 0];
@@ -1025,7 +1052,7 @@ mod extended_ack_tests {
     }
 
     #[test]
-    fn non_capped_request_length_is_aligned() {
+    fn non_capped_request_excludes_alignment_padding() {
         let request = embedded_request(&[1, 2, 3]);
         let attributes = vec![ExtendedAckAttribute::Msg("oops".into())];
         let mut payload = Vec::new();
@@ -1038,7 +1065,7 @@ mod extended_ack_tests {
         }
 
         let msg = parse(&payload, NLM_F_ACK_TLVS).unwrap();
-        assert_eq!(msg.original_request, payload[4..24]);
+        assert_eq!(msg.original_request, request);
         assert_eq!(msg.extended_ack, attributes);
     }
 
@@ -1241,16 +1268,22 @@ mod extended_ack_tests {
             msg.emit(&mut emitted).unwrap();
             let parsed = parse(&emitted, NLM_F_ACK_TLVS).unwrap();
 
-            let padding = (4 - request.len() % 4) % 4;
-            let mut expected_request = request;
-            expected_request.resize(expected_request.len() + padding, 0);
             assert_eq!(
-                parsed.original_request, expected_request,
+                parsed.original_request, request,
                 "payload length {payload_len}"
             );
             assert_eq!(
                 parsed.extended_ack, msg.extended_ack,
                 "payload length {payload_len}"
+            );
+
+            let aligned_request_len = (request.len() + 3) & !3;
+            let mut attributes = Vec::new();
+            msg.extended_ack.emit(&mut attributes).unwrap();
+            assert_eq!(
+                emitted.len(),
+                4 + aligned_request_len + attributes.len(),
+                "wire length with padding for payload length {payload_len}"
             );
         }
     }
