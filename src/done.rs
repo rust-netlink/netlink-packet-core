@@ -103,6 +103,13 @@ impl<T: AsRef<[u8]> + AsMut<[u8]>> DoneBuffer<T> {
     }
 }
 
+/// An `NLMSG_DONE` payload.
+///
+/// [`DoneMessage::code`] and [`DoneMessage::extended_ack`] are intentionally
+/// public mutable fields so callers can inspect and adjust a parsed message.
+/// Emission validates the combination: extended ACK attributes require a
+/// code, and a message without a code must not carry extended ACK
+/// attributes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DoneMessage {
@@ -113,6 +120,10 @@ pub struct DoneMessage {
     ///
     /// The kernel only appends attributes when the `NETLINK_EXT_ACK` socket
     /// option is enabled.
+    ///
+    /// This field is public so callers can inspect or adjust the attributes.
+    /// If it is non-empty, [`Self::code`] must be `Some(_)`; emission rejects
+    /// a message without a code otherwise.
     ///
     /// When this message is emitted in a [`NetlinkMessage`], a non-empty
     /// `extended_ack` causes [`NLM_F_ACK_TLVS`](crate::NLM_F_ACK_TLVS) to be
