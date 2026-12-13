@@ -718,7 +718,7 @@ impl Emitable for ErrorMessage {
                     EncodeError::length_overflow("extended ACK request padding")
                 })?;
                 // Extended ACK attributes start at an NLMSG_ALIGN boundary.
-                out.append_zeroed(padding);
+                out.append_zeroed(padding)?;
             }
         }
         self.extended_ack.emit_nested(out)
