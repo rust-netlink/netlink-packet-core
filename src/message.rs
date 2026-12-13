@@ -9,7 +9,7 @@ use crate::{
     DecodeError, DoneBuffer, DoneMessage, EmitWriter, Emitable, EncodeError,
     EncodeErrorKind, ErrorBuffer, ErrorContext, ErrorMessage, NetlinkBuffer,
     NetlinkDeserializable, NetlinkHeader, NetlinkMessagePayload,
-    NetlinkPayload, Parseable, NLM_F_ACK_TLVS, NLM_F_CAPPED,
+    NetlinkPayload, Parseable, NLM_F_ACK_TLVS, NLM_F_CAPPED, NLM_F_MULTIPART,
 };
 
 /// Represent a netlink message.
@@ -24,6 +24,10 @@ use crate::{
 /// If the payload contains extended ACK attributes, emission also sets
 /// [`NLM_F_ACK_TLVS`] in the emitted header, even when `self.header.flags`
 /// does not contain it. `self.header` is not modified.
+///
+/// If the payload is [`NetlinkPayload::Done`], emission sets
+/// [`NLM_F_MULTIPART`] in the emitted header. This matches the kernel, which
+/// marks `NLMSG_DONE` dump terminators with `NLM_F_MULTI` (`NLM_F_MULTIPART`).
 #[derive(Debug, PartialEq, Eq, Clone)]
 #[non_exhaustive]
 pub struct NetlinkMessage<I> {
@@ -79,7 +83,7 @@ where
                 Error(msg)
             }
             NLMSG_NOOP => Noop,
-            NLMSG_DONE => {
+            NLMSG_DONE if header.flags & NLM_F_MULTIPART != 0 => {
                 let msg = DoneBuffer::new(&bytes)
                     .and_then(|buf| DoneMessage::parse(&buf))
                     .context("failed to parse NLMSG_DONE")?;
@@ -129,11 +133,14 @@ where
 
         let start = out.len();
         let message_type = self.payload.message_type();
-        let flags = if self.payload.has_extended_ack() {
+        let mut flags = if self.payload.has_extended_ack() {
             self.header.flags | NLM_F_ACK_TLVS
         } else {
             self.header.flags
         };
+        if matches!(&self.payload, Done(_)) {
+            flags |= NLM_F_MULTIPART;
+        }
         let header_end = start
             .checked_add(NETLINK_HEADER_LEN)
             .ok_or_else(|| EncodeError::length_overflow("netlink message"))?;
@@ -316,11 +323,11 @@ mod tests {
     fn test_done() {
         use crate::ExtendedAckAttribute;
 
-        let header = NetlinkHeader::default();
-        let done_msg = DoneMessage {
-            code: 0,
-            extended_ack: vec![ExtendedAckAttribute::Cookie(vec![6, 7, 8, 9])],
-        };
+        let header = NetlinkHeader::new(crate::NLM_F_MULTIPART, 0, 0);
+        let done_msg = DoneMessage::with_extended_ack(
+            0,
+            vec![ExtendedAckAttribute::Cookie(vec![6, 7, 8, 9])],
+        );
         let mut want = NetlinkMessage::new(
             header,
             NetlinkPayload::<FakeNetlinkInnerMessage>::Done(done_msg.clone()),
@@ -338,11 +345,81 @@ mod tests {
 
         let got =
             NetlinkMessage::parse(&NetlinkBuffer::new(&buf).unwrap()).unwrap();
-        assert_eq!(got.header.flags, NLM_F_ACK_TLVS);
+        assert_eq!(got.header.flags, NLM_F_ACK_TLVS | crate::NLM_F_MULTIPART);
         want.header.length = buf.len() as u32;
         want.header.message_type = NLMSG_DONE;
-        want.header.flags = NLM_F_ACK_TLVS;
+        want.header.flags = NLM_F_ACK_TLVS | crate::NLM_F_MULTIPART;
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn zero_sized_done_round_trips() {
+        let msg = NetlinkMessage::<FakeNetlinkInnerMessage>::new(
+            NetlinkHeader::new(crate::NLM_F_MULTIPART, 7, 9),
+            NetlinkPayload::Done(DoneMessage::empty()),
+        );
+
+        let bytes = emit(&msg);
+        assert_eq!(bytes.len(), NETLINK_HEADER_LEN);
+
+        let parsed =
+            NetlinkMessage::<FakeNetlinkInnerMessage>::deserialize(&bytes)
+                .unwrap();
+        match &parsed.payload {
+            NetlinkPayload::Done(done) => assert!(!done.has_code()),
+            payload => panic!("unexpected payload: {payload:?}"),
+        }
+
+        let mut reemitted = Vec::new();
+        parsed.emit(&mut reemitted).unwrap();
+        assert_eq!(reemitted, bytes);
+    }
+
+    #[test]
+    fn done_without_multipart_is_inner_message() {
+        let header = NetlinkHeader::from_wire(
+            (NETLINK_HEADER_LEN + 4) as u32,
+            NLMSG_DONE,
+            0,
+            0,
+            0,
+        );
+        let mut bytes = Vec::new();
+        header.emit(&mut bytes).unwrap();
+        bytes.extend_from_slice(&[1, 2, 3, 4]);
+
+        let msg = NetlinkMessage::<crate::DefaultMessage>::deserialize(&bytes)
+            .unwrap();
+        match msg.payload {
+            NetlinkPayload::InnerMessage(inner) => {
+                assert_eq!(inner.message_type(), NLMSG_DONE);
+                assert_eq!(inner.payload(), &[1, 2, 3, 4]);
+            }
+            payload => panic!("unexpected payload: {payload:?}"),
+        }
+    }
+
+    #[test]
+    fn done_emission_sets_multipart() {
+        let msg = NetlinkMessage::<FakeNetlinkInnerMessage>::new(
+            NetlinkHeader::default(),
+            NetlinkPayload::Done(DoneMessage::new(0)),
+        );
+
+        let bytes = emit(&msg);
+        let parsed =
+            NetlinkMessage::<FakeNetlinkInnerMessage>::deserialize(&bytes)
+                .unwrap();
+        assert_eq!(
+            parsed.header.flags & crate::NLM_F_MULTIPART,
+            crate::NLM_F_MULTIPART
+        );
+        match parsed.payload {
+            NetlinkPayload::Done(done) => {
+                assert_eq!(done, DoneMessage::new(0));
+            }
+            payload => panic!("unexpected payload: {payload:?}"),
+        }
     }
 
     #[test]
@@ -371,10 +448,10 @@ mod tests {
         use crate::{ExtendedAckAttribute, NLM_F_MULTIPART};
 
         let flags = NLM_F_ACK_TLVS | NLM_F_MULTIPART;
-        let done_msg = DoneMessage {
-            code: -22,
-            extended_ack: vec![ExtendedAckAttribute::Msg("oops".into())],
-        };
+        let done_msg = DoneMessage::with_extended_ack(
+            -22,
+            vec![ExtendedAckAttribute::Msg("oops".into())],
+        );
         let msg = NetlinkMessage::<FakeNetlinkInnerMessage>::new(
             NetlinkHeader {
                 flags,

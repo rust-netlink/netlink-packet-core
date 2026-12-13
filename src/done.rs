@@ -53,6 +53,7 @@ impl<T: AsRef<[u8]>> DoneBuffer<T> {
     /// Return the error code.
     ///
     /// A zero-sized `Done` message has no code and returns `0`.
+    /// Use [`DoneBuffer::has_code`] to distinguish that case.
     pub fn code(&self) -> i32 {
         let data = self.buffer.as_ref();
         if data.is_empty() {
@@ -60,6 +61,14 @@ impl<T: AsRef<[u8]>> DoneBuffer<T> {
         } else {
             parse_i32(&data[CODE]).unwrap()
         }
+    }
+
+    /// Return whether this message has a code field.
+    ///
+    /// Zero-sized `NLMSG_DONE` messages sent by some kernel subsystems do
+    /// not contain a code.
+    pub fn has_code(&self) -> bool {
+        !self.buffer.as_ref().is_empty()
     }
 }
 
@@ -97,9 +106,13 @@ impl<T: AsRef<[u8]> + AsMut<[u8]>> DoneBuffer<T> {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DoneMessage {
+    /// The error code, or `0` for a zero-sized message without a code field.
+    ///
+    /// Use [`DoneMessage::has_code`] to distinguish an absent code from a
+    /// code that is actually zero.
     pub code: i32,
     /// Extended ACK attributes appended after [`Self::code`].
     ///
@@ -112,6 +125,18 @@ pub struct DoneMessage {
     ///
     /// [`NetlinkMessage`]: crate::NetlinkMessage
     pub extended_ack: Vec<ExtendedAckAttribute>,
+    /// Whether the wire message contains a code field.
+    ///
+    /// This is deliberately private: use [`DoneMessage::has_code`] and
+    /// [`DoneMessage::empty`] to distinguish a zero-sized `NLMSG_DONE` from
+    /// one carrying a code of zero.
+    code_present: bool,
+}
+
+impl Default for DoneMessage {
+    fn default() -> Self {
+        Self::new(0)
+    }
 }
 
 impl DoneMessage {
@@ -121,6 +146,20 @@ impl DoneMessage {
         Self {
             code,
             extended_ack: Vec::new(),
+            code_present: true,
+        }
+    }
+
+    /// Create a zero-sized `NLMSG_DONE` message without a code field.
+    ///
+    /// Some kernel subsystems send an empty `NLMSG_DONE` payload. This is
+    /// distinct from [`DoneMessage::new`], which emits a four-byte code of
+    /// the given value.
+    pub fn empty() -> Self {
+        Self {
+            code: 0,
+            extended_ack: Vec::new(),
+            code_present: false,
         }
     }
 
@@ -129,7 +168,16 @@ impl DoneMessage {
         code: i32,
         extended_ack: Vec<ExtendedAckAttribute>,
     ) -> Self {
-        Self { code, extended_ack }
+        Self {
+            code,
+            extended_ack,
+            code_present: true,
+        }
+    }
+
+    /// Return whether the wire message carries a code field.
+    pub fn has_code(&self) -> bool {
+        self.code_present
     }
 
     /// Return the human readable message from the extended ACK attributes, if
@@ -146,20 +194,37 @@ impl DoneMessage {
 
 impl Emitable for DoneMessage {
     fn emit_value(&self, out: &mut EmitWriter<'_>) -> Result<(), EncodeError> {
-        append_i32(out, self.code);
+        if self.code_present {
+            append_i32(out, self.code);
+        } else {
+            if self.code != 0 {
+                return Err(EncodeError::new(
+                    EncodeErrorKind::InvalidValue,
+                    "a Done message without a code must have code 0",
+                ));
+            }
+            if !self.extended_ack.is_empty() {
+                return Err(EncodeError::new(
+                    EncodeErrorKind::InvalidValue,
+                    "extended ACK attributes require a Done message code",
+                ));
+            }
+        }
         self.extended_ack.emit_nested(out)
     }
 }
 
-impl<T: AsRef<[u8]>> Parseable<DoneBuffer<&T>> for DoneMessage {
-    fn parse(buf: &DoneBuffer<&T>) -> Result<DoneMessage, DecodeError> {
+impl<T: AsRef<[u8]>> Parseable<DoneBuffer<T>> for DoneMessage {
+    fn parse(buf: &DoneBuffer<T>) -> Result<DoneMessage, DecodeError> {
+        let data = buf.buffer.as_ref();
+        if data.is_empty() {
+            return Ok(DoneMessage::empty());
+        }
+
         let extended_ack =
-            Vec::<ExtendedAckAttribute>::parse(buf.extended_ack())
+            Vec::<ExtendedAckAttribute>::parse(&data[EXTENDED_ACK])
                 .context("failed to parse NLMSG_DONE extended ACK")?;
-        Ok(DoneMessage {
-            code: buf.code(),
-            extended_ack,
-        })
+        Ok(DoneMessage::with_extended_ack(buf.code(), extended_ack))
     }
 }
 
@@ -181,8 +246,13 @@ mod tests {
     fn empty_buffer_is_zero_sized_done() {
         let buf = DoneBuffer::new(&[]).unwrap();
         assert_eq!(buf.code(), 0);
+        assert!(!buf.has_code());
         assert_eq!(buf.extended_ack(), &[]);
-        assert_eq!(DoneMessage::parse(&buf).unwrap(), DoneMessage::default());
+        assert_eq!(DoneMessage::parse(&buf).unwrap(), DoneMessage::empty());
+
+        let mut emitted = Vec::new();
+        DoneMessage::empty().emit(&mut emitted).unwrap();
+        assert!(emitted.is_empty());
 
         let mut empty = [];
         let mut buf = DoneBuffer::new(&mut empty[..]).unwrap();
@@ -197,6 +267,8 @@ mod tests {
     #[test]
     fn done_message_constructors() {
         assert_eq!(DoneMessage::new(0), DoneMessage::default());
+        assert!(DoneMessage::new(0).has_code());
+        assert!(!DoneMessage::empty().has_code());
         let msg = DoneMessage::with_extended_ack(
             -22,
             vec![ExtendedAckAttribute::Msg("oops".into())],
@@ -207,13 +279,13 @@ mod tests {
 
     #[test]
     fn serialize_and_parse() {
-        let expected = DoneMessage {
-            code: 5,
-            extended_ack: vec![
+        let expected = DoneMessage::with_extended_ack(
+            5,
+            vec![
                 ExtendedAckAttribute::Cookie(vec![1, 2, 3]),
                 ExtendedAckAttribute::MissingType(7),
             ],
-        };
+        );
 
         let mut extended_ack = Vec::new();
         expected.extended_ack.emit(&mut extended_ack).unwrap();
@@ -228,6 +300,10 @@ mod tests {
 
         let got = DoneMessage::parse(&done_buf).unwrap();
         assert_eq!(got, expected);
+
+        // Parsing an owned buffer must work as well.
+        let owned_buf = DoneBuffer::new(buf).unwrap();
+        assert_eq!(DoneMessage::parse(&owned_buf).unwrap(), expected);
     }
 
     #[test]
@@ -253,6 +329,7 @@ mod tests {
 
         let msg = DoneMessage::parse(&buf).unwrap();
         assert_eq!(msg.code, -22);
+        assert!(msg.has_code());
         assert_eq!(
             msg.extended_ack,
             vec![ExtendedAckAttribute::Msg(
