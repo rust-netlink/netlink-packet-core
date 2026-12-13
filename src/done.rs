@@ -69,15 +69,13 @@ impl<T: AsRef<[u8]>> DoneBuffer<T> {
     pub fn has_code(&self) -> bool {
         self.code().is_some()
     }
-}
 
-impl<'a, T: AsRef<[u8]> + ?Sized> DoneBuffer<&'a T> {
     /// Return a pointer to the extended ack attributes.
     ///
     /// The kernel appends these attributes after the error code when the
     /// `NETLINK_EXT_ACK` socket option is enabled. Use
     /// [`DoneMessage::extended_ack_message`] to get the kernel message.
-    pub fn extended_ack(&self) -> &'a [u8] {
+    pub fn extended_ack(&self) -> &[u8] {
         let data = self.buffer.as_ref();
         if data.len() < DONE_HEADER_LEN {
             &[]
@@ -291,6 +289,7 @@ mod tests {
 
         // Parsing an owned buffer must work as well.
         let owned_buf = DoneBuffer::new(buf).unwrap();
+        assert_eq!(owned_buf.extended_ack(), extended_ack.as_slice());
         assert_eq!(DoneMessage::parse(&owned_buf).unwrap(), expected);
     }
 
