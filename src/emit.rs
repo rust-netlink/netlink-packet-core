@@ -100,16 +100,13 @@ impl<'a> EmitWriter<'a> {
         self.out.capacity()
     }
 
-    /// Reserve capacity for at least `additional` more bytes.
     #[inline]
-    pub fn reserve(&mut self, additional: usize) {
-        self.out.reserve(additional);
-    }
-
-    /// Reserve the minimum capacity for at least `additional` more bytes.
-    #[inline]
-    pub fn reserve_exact(&mut self, additional: usize) {
-        self.out.reserve_exact(additional);
+    fn try_reserve(&mut self, additional: usize) -> Result<(), EncodeError> {
+        self.out.try_reserve(additional).map_err(|_| {
+            EncodeError::too_large(format!(
+                "cannot reserve {additional} bytes for emission"
+            ))
+        })
     }
 
     /// Append bytes to the output.
@@ -143,11 +140,7 @@ impl<'a> EmitWriter<'a> {
             self.out.len().checked_add(len).ok_or_else(|| {
                 EncodeError::length_overflow("zeroed emission")
             })?;
-        self.out.try_reserve(len).map_err(|_| {
-            EncodeError::too_large(format!(
-                "cannot reserve {len} zero bytes for emission"
-            ))
-        })?;
+        self.try_reserve(len)?;
         self.out.resize(new_len, 0);
         Ok(())
     }
@@ -307,5 +300,14 @@ mod tests {
         let error = writer.append_zeroed(usize::MAX).unwrap_err();
         assert_eq!(error.kind(), EncodeErrorKind::TooLarge);
         assert_eq!(writer.as_slice(), &[0xaa, 0, 0, 0]);
+    }
+
+    #[test]
+    fn try_reserve_is_fallible() {
+        let mut out = Vec::new();
+        let mut writer = EmitWriter::new(&mut out);
+        let error = writer.try_reserve(usize::MAX).unwrap_err();
+        assert_eq!(error.kind(), EncodeErrorKind::TooLarge);
+        assert!(writer.is_empty());
     }
 }
