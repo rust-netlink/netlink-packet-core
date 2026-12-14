@@ -94,12 +94,6 @@ impl<'a> EmitWriter<'a> {
         self.out.is_empty()
     }
 
-    /// Return the current output capacity.
-    #[inline]
-    pub fn capacity(&self) -> usize {
-        self.out.capacity()
-    }
-
     #[inline]
     fn try_reserve(&mut self, additional: usize) -> Result<(), EncodeError> {
         self.out.try_reserve(additional).map_err(|_| {
