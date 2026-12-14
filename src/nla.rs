@@ -33,7 +33,7 @@ macro_rules! nla_align {
 ///
 /// Returns [`EncodeError`] when `value_len` cannot be represented in the
 /// 16-bit attribute length field.
-pub fn nla_total_size(value_len: usize) -> Result<usize, EncodeError> {
+pub(crate) fn nla_total_size(value_len: usize) -> Result<usize, EncodeError> {
     if value_len > NLA_MAX_VALUE_LEN {
         return Err(EncodeError::too_large(format!(
             "netlink attribute value is too long: {value_len} > \
