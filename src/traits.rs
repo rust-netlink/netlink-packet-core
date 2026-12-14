@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    nla_total_size, DecodeError, EmitWriter, EncodeError, EncodeErrorKind,
+    nla::nla_total_size, DecodeError, EmitWriter, EncodeError, EncodeErrorKind,
     NetlinkHeader, NLA_F_NESTED, NLA_F_NET_BYTEORDER, NLA_HEADER_SIZE,
     NLA_MAX_VALUE_LEN, NLA_TYPE_MASK,
 };
