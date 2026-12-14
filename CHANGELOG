@@ -1,83 +1,129 @@
 # Changelog
-## [1.0.0-rc3] - 2026-12-13
+## [1.0.0] - 2026-12-14
 ### Breaking changes
- - API break: Replace emission scratch copies with `EmitWriter`. (809a560)
- - Return raw NLA type words from `Nla::kind` and `NlaBuffer::kind`, and add
-   `kind_bare()`. (2234471, 8516837)
- - Rename `NlaBuffer` flag accessors to `is_nested()` and
-   `is_network_byteorder()`. (1638e1e)
- - Use typed `ExtendedAckAttribute` values for `DoneMessage::extended_ack`.
-   (bff9ee4)
- - Change `ErrorMessage::code` back to `i32`. (f967921)
- - Rename the `ErrorMessage` header field to `original_request`. (e502dbb)
- - Expose error fields and simplify the `ErrorMessage` API. (1f55486)
- - Require the enclosing netlink header flags for `ErrorBuffer::new()`.
-   (0a3fbbd)
- - Remove `NetlinkBuffer::inner_mut()` and `set_length()`. (febe17e)
- - Remove the duplicate `DecodeError` buffer constructor. (1d675b8)
- - Add a blanket `NetlinkPayload<I>` conversion from `I`, replacing
-   protocol-specific conversions. (9d51bda)
- - Remove `Default` from `IpProtocol` to require an explicit protocol.
-   (e3d84a0)
+ - **`Nla::kind()` and `NlaBuffer::kind()` now include flag bits.** They
+   return the raw attribute type word, including `NLA_F_NESTED` and
+   `NLA_F_NET_BYTEORDER`. Use `kind_bare()` when matching the attribute kind;
+   the flag bits are also available through `Nla::is_nested()` and
+   `Nla::is_network_byteorder()`. (2234471, 8516837)
+ - **Emission is now fallible and append-only.** The fixed-buffer
+   `buffer_len()`, `serialize()` and `emit(&mut [u8])` API is replaced by
+   `emit_value(&mut EmitWriter)`, `emit(&mut Vec<u8>)` returning
+   `Result<(), EncodeError>`, and `emit_nested()`.
+   `NetlinkMessage::finalize()` and `serialize()` are removed. Failed
+   emission rolls back the writer. (d82caf2, 809a560)
+ - **`NlaBuffer` is now a validated zero-copy view.** `NlaBuffer::new()` is
+   fallible and replaces the unchecked `new()`/`new_checked()` pair;
+   `into_inner()`, `inner()`, `inner_mut()`, `value_mut()` and all mutable
+   setters are removed. The flag accessors are now `is_nested()` and
+   `is_network_byteorder()`; `NlasIterator::new()` is fallible too, and
+   iteration yields validated `NlaBuffer` values without panicking.
+   (793d669, 1638e1e)
+ - **Payload traits were renamed and unified.** `NetlinkSerializable` is now
+   `NetlinkMessagePayload`, and `NetlinkDeserializable` no longer has an
+   associated `Error`; `deserialize()` returns `DecodeError`. (bb4930f,
+   ac7a40b)
+ - **Buffer constructors are fallible and raw `NetlinkBuffer` mutation is
+   limited.** `NetlinkBuffer::new()`, `DoneBuffer::new()` and
+   `ErrorBuffer::new()` now validate input and return `DecodeError`;
+   `new_checked()` is removed. `ErrorBuffer::new()` also requires the
+   enclosing netlink header flags. `NetlinkBuffer` hides its `buffer` field
+   and removes `inner_mut()` and `set_length()`. (ac7a40b, 0a3fbbd,
+   c2e2d1b, febe17e)
+ - **`ErrorMessage` and `ErrorBuffer` use plain `i32` codes.**
+   `ErrorMessage::code` and `ErrorBuffer::code()` are `i32` values instead
+   of `Option<NonZeroI32>`; `header` is renamed to `original_request` and
+   excludes `NLMSG_ALIGN` padding, and `ErrorMessage::extended_ack` stores
+   typed `ExtendedAckAttribute` values. `raw_code()` is removed; use `code`
+   and `is_ack()`. (f967921, e502dbb, 1f55486, 99dd581)
+ - **`DoneMessage` and `DoneBuffer` represent optional codes and typed
+   extended ACKs.** `DoneMessage::code` is `Option<i32>` (`None` for
+   zero-sized messages), `DoneBuffer::code()` returns `Option<i32>`,
+   `DoneBuffer::set_code()` is fallible, `DoneMessage::has_code()` and
+   `DoneBuffer::has_code()` report whether a code is present,
+   `DoneMessage::extended_ack` stores typed `ExtendedAckAttribute` values,
+   and `DoneBuffer::extended_ack_mut()` is removed. (345d1b9, bff9ee4,
+   e3a28de)
+ - **`NLMSG_DONE` classification now requires `NLM_F_MULTIPART`.** Only
+   type-3 messages with that flag are parsed as `NetlinkPayload::Done`, and
+   emitting a `Done` payload sets the flag. Non-multipart type-3 messages are
+   no longer treated as `Done`. (11fda88)
+ - **Public constants and helper macros were reduced.** `NLMSG_*`,
+   `NLMSG_ALIGNTO`, `NLA_ALIGNTO` and `nla_align!` are no longer exported;
+   use `NetlinkHeader::LEN` for the netlink header length. (3fcbc25,
+   d9a289e, 4a368e3, b380a48)
+ - **Parser and emitter helpers changed shape.** Fixed-buffer `emit_*`
+   helpers are replaced by `append_*` helpers that write through `EmitSink`,
+   and unused parser combinations were removed. `emit_nlas` was removed; use
+   the `Emitable` implementation for NLA collections. (4b55380, 3fa06a5)
+ - **`NlaBuffer`, `DefaultNla` and `NlasIterator` are now
+   `#[non_exhaustive]`.** (b338362)
+ - **Protocol-specific payload conversions were replaced by a blanket
+   implementation.** `NetlinkPayload<I>` now implements `From<I>` for every
+   `I: NetlinkMessagePayload`; downstream crates must remove their own
+   conversions. (9d51bda)
+ - **`DecodeError::invalid_buffer()` was removed.** Use
+   `DecodeError::buffer_too_small()` instead. (1d675b8)
 
 ### New features
- - Add `DefaultMessage` for unknown message types. (bb2a72c)
- - Support extended ACK messages in `NLMSG_DONE`. (c4b4010)
- - Add `IpProtocol` and a checked `u8` conversion. (8e1d4f2, bd9dc08)
- - Accept zero-sized `NLMSG_DONE` messages. (e3a28de)
- - Add constructors for non-exhaustive message types. (35469be)
- - Separate outbound and wire `NetlinkHeader` constructors. (ab015c7)
- - Accept owned buffers in `NetlinkMessage` parsing. (ffdde42)
- - Add a raw NLA-list parsing helper. (10313e4)
+ - Parse and emit `NETLINK_EXT_ACK` attributes in `NLMSG_ERROR` and
+   `NLMSG_DONE` messages as typed `ExtendedAckAttribute` values. Both
+   `ErrorMessage` and `DoneMessage` provide `extended_ack_message()`, and
+   `ErrorMessage`'s `Display` output includes the kernel message.
+   (8a206c9, c4b4010, bff9ee4)
+ - Add `DefaultMessage` for unknown message types, preserving the raw message
+   type and payload across parse/emit round-trips. (bb2a72c)
+ - Add `IpProtocol`, with lossless `From<u8>` and checked
+   `TryFrom<IpProtocol> for u8` conversions. `IpProtocol` intentionally has
+   no `Default`; callers must choose a protocol explicitly. (8e1d4f2,
+   bd9dc08, e3d84a0)
+ - Add `EmitWriter`, `EmitSink` and `append_*` helpers for transactional
+   emission, with fallible zeroed appends and internal reservations. The
+   public writer surface is limited to appends, `patch()` and read-only
+   access; transaction frames, capacity management, NLA size calculation and
+   specialized encode-error constructors remain crate-private. (809a560,
+   4b55380, a379b9a, bcc2efc, 63d4e4a, 667dad8, c947d9e, 4daf0a3)
+ - Expose `DecodeError`/`EncodeError` fields and add `DecodeErrorKind` and
+   `EncodeErrorKind`. `DecodeError` now implements `Clone`, and
+   `ErrorMessage` implements `std::error::Error`. (1f55486, 55fcf41)
+ - Add constructors for non-exhaustive types: `NetlinkHeader::new(flags,
+   sequence_number, port_number)` for outbound messages,
+   `NetlinkHeader::from_wire(...)` for complete wire headers,
+   `ErrorMessage::new()`, and `DoneMessage::new()`, `DoneMessage::empty()`
+   and `DoneMessage::with_extended_ack()`. (35469be, ab015c7, e3a28de)
+ - Add `NetlinkMessage::parse_buffer()` and accept owned buffers in
+   `NetlinkMessage` parsing; `deserialize()` accepts any `AsRef<[u8]>`.
+   Expose the same accessors for owned `NetlinkBuffer`, `ErrorBuffer` and
+   `DoneBuffer` values. (ac7a40b, ffdde42, 8c99638)
+ - Add `NlaBuffer::parse_nlas_with()`, `NlasIterator::parse_with()` and
+   blanket `Parseable`/`ParseableParametrized` implementations for `Vec<T>`.
+   (10313e4, 793d669)
+ - Implement `Emitable` for `[T; N]` where `T: Nla`. (723919a)
+ - Add `NetlinkHeader::LEN`, `NLA_MAX_VALUE_LEN` and `NLM_F_BULK`.
+   (b380a48, 793d669, 6a01383)
 
 ### Bug fixes
- - Isolate emission from existing output. (4d5bd07)
- - Set `NLM_F_ACK_TLVS` when emitting extended ACK attributes. (8f7406a)
- - Align extended ACK attributes after echoed requests. (94360c8)
- - Preserve extended ACK attribute flags. (3e1d1e2)
- - Validate extended ACK requests during emission. (9d51bda)
- - Document padded `original_request`. (c6f9a79)
-
-## [1.0.0-rc2] - 2026-11-15
-### Breaking changes
- - N/A
-
-### New features
- - Support NETLINK_EXT_ACK attributes. (8a206c9)
-
-### Bug fixes
- - N/A
-
-## [1.0.0-rc1] - 2026-11-11
-### Breaking changes
- - Mark NlaBuffer, DefaultNla and NlasIterator as non_exhaustive. (b338362)
- - API break: Make NLA_ALIGNTO crate-private. (d9a289e)
- - API break: Remove fixed-buffer emit helpers and unused parsers. (4b55380)
- - Hide NLMSG_ constants from the public API. (3fcbc25)
- - API break: Make the decode path fallible and unified. (ac7a40b)
- - API break: Remove unused `emit_nlas` helper. (3fa06a5)
- - API break: Rename NetlinkSerializable to NetlinkMessagePayload. (bb4930f)
- - API break: Make NlaBuffer a validated zero-copy view. (793d669)
- - API break: Make emission fallible and panic free. (d82caf2)
- - API break: Hide `NetlinkBuffer::buffer` field. (c2e2d1b)
- - API break: unexport `nla_align!` macro. (4a368e3)
-
-### New features
- - Add Emitable implementation for NLA arrays. (723919a)
-
-### Bug fixes
- - Derive Clone for DecodeError to match EncodeError. (55fcf41)
- - Document that NetlinkMessage emit ignores the stored header. (7d651b6)
- - Unify the rollback internals code. (98b6d8b)
- - example: drop rtnetlink example. (01fc4a6)
- - Explicitly bind lifetimes for NlaBuffer.value(). Also, expand tests.. (4b49dd4)
- - LICENSE: fix LICENSE-MIT. (f80753b)
- - Discard data after first \0 in `parse_string()`. (c2abf83)
- - Add `NLM_F_BULK` constant. (6a01383)
- - cosmetic: fix wrong error message content and misplaced doc comment. (3f72236)
- - Add MSRV CI test and set `rust-version` to 1.77. (d40bb88)
- - Fix panic in `ErrorMessage::to_io()` with `i32::MIN` error code. (0ebaf81)
- - Fix NLA flag lost emitting `NLA_F_NESTED` and `NLA_F_NET_BYTEORDER`. (f0ab03b)
+ - Preserve both `NLA_F_NESTED` and `NLA_F_NET_BYTEORDER` when re-emitting an
+   attribute. (f0ab03b)
+ - Discard data after the first NUL byte in `parse_string()`. (c2abf83)
+ - Prevent a panic in `ErrorMessage::to_io()` for the `i32::MIN` error code.
+   (0ebaf81)
+ - Set `NLM_F_ACK_TLVS` when emitting extended ACK attributes, preserve the
+   attribute flags, pad the original request to `NLMSG_ALIGN` only during
+   emission, and reject invalid embedded original requests. (8f7406a,
+   94360c8, 3e1d1e2, 9d51bda, 99dd581)
+ - Fix `NLMSG_DONE` classification and zero-sized payload handling. (11fda88)
+ - Keep existing output intact when emission fails, and report zeroed-emission
+   length overflow or reservation failure as `EncodeError` instead of
+   panicking or wrapping. (4d5bd07, a379b9a, bcc2efc, 809a560)
+ - Document that `NetlinkMessage::emit()` derives the header length and
+   message type from the payload without modifying the stored header, and
+   document the invariants of public message fields. (7d651b6, 191d140)
+ - Add MSRV CI coverage and set `rust-version = "1.77"`. (d40bb88)
+ - Fix `LICENSE-MIT` to contain the actual MIT license text. (f80753b)
+ - Drop the rtnetlink example and dev-dependency to avoid a dependency
+   cycle. (01fc4a6)
+ - Explicitly bind the `NlaBuffer::value()` lifetime. (4b49dd4)
 
 ## [0.9.0] - 2026-08-18
 ### Breaking changes
