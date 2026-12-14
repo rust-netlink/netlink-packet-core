@@ -37,7 +37,7 @@ impl EmitSink for Vec<u8> {
 /// The only way to change previously written bytes is [`EmitWriter::patch`],
 /// which is restricted to the current transaction frame.
 ///
-/// Nested emissions are cheap: [`EmitWriter::transaction`] only records the
+/// Nested emissions are cheap: the internal transaction frame only records the
 /// current length and truncates to it if the nested emission fails. No
 /// scratch buffer or byte copy is needed.
 ///
@@ -65,7 +65,7 @@ impl<'a> EmitWriter<'a> {
     ///
     /// The writer does not catch panics. Emission implementations must return
     /// [`EncodeError`] rather than panic on invalid input.
-    pub fn transaction<R>(
+    pub(crate) fn transaction<R>(
         &mut self,
         emit: impl FnOnce(&mut Self) -> Result<R, EncodeError>,
     ) -> Result<R, EncodeError> {
