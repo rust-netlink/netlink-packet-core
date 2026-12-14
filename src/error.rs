@@ -219,7 +219,7 @@ impl EncodeError {
         }
     }
 
-    pub fn nla_value_too_long(
+    pub(crate) fn nla_value_too_long(
         kind: u16,
         len: usize,
         maximum_length: usize,
@@ -234,7 +234,7 @@ impl EncodeError {
         Self::too_large(format!("{what} length overflow"))
     }
 
-    pub fn message_too_long(len: usize, maximum_length: usize) -> Self {
+    pub(crate) fn message_too_long(len: usize, maximum_length: usize) -> Self {
         Self::too_large(format!(
             "netlink message is too long: {len} > {maximum_length} bytes"
         ))
